@@ -8,13 +8,13 @@ const currency = new Intl.NumberFormat("en-IN", {
 const compact = new Intl.NumberFormat("en-IN", { notation: "compact", maximumFractionDigits: 1 })
 const number = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 })
 
-export const fmtMoney = (n: number | null | undefined) => (n == null ? "—" : currency.format(n))
+export const fmtMoney = (n: number | null | undefined) => (n == null ? "Not set" : currency.format(n))
 export const fmtCompact = (n: number) => compact.format(n)
 export const fmtNumber = (n: number) => number.format(n)
 
 export const toDate = (s: string) => parseISO(s)
-export const fmtDate = (s: string | null | undefined) => (s ? format(parseISO(s), "dd MMM yyyy") : "—")
-export const fmtDateTime = (s: string | null | undefined) => (s ? format(parseISO(s), "dd MMM yyyy, HH:mm") : "—")
+export const fmtDate = (s: string | null | undefined) => (s ? format(parseISO(s), "d MMM yyyy") : "Not set")
+export const fmtDateTime = (s: string | null | undefined) => (s ? format(parseISO(s), "d MMM yyyy, HH:mm") : "Never")
 export const isoDate = (d: Date) => format(d, "yyyy-MM-dd")
 
 export function daysUntil(s: string): number {

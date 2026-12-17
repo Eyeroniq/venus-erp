@@ -91,6 +91,21 @@ All endpoints except `/api/auth/login` and `/api/health` need `Authorization: Be
 | Lookups | `GET /api/user-groups`, `GET/POST /api/task-types`, `DELETE /api/task-types/{id}` |
 | Stats | `GET /api/stats/overview`, `/api/stats/production`, `/api/stats/quality` |
 
+## Design system
+
+The UI follows the app-screen rules of the [Hallmark](https://www.usehallmark.com/) design skill ("modern-minimal")
+plus the restraint rules of [Taste Skill](https://www.tasteskill.dev/):
+
+- **Tokens** live in `frontend/src/index.css` as OKLCH triplets (paper, ink, hairline, one teal signal colour,
+  state colours) and are exposed to Tailwind in `tailwind.config.ts`. No hex or Tailwind palette colours in components.
+- **Type**: Geist, three weights, a ~1.2 scale, tabular figures in tables and metrics, sentence-case labels.
+- **Colour**: neutral interface; the signal colour marks focus, the current page and one chart series only.
+  The primary button is ink. Status uses a dot plus words, never colour alone.
+- **Layout**: sidebar + top bar with breadcrumbs and a Ctrl+K command palette; figure strips instead of stat tiles;
+  tables sit on the page (horizontal rules only, no card around them); one filled button per view.
+- **States**: every data region has a skeleton, an empty state with one action, and an error with Retry.
+  Tabs and filters live in the URL. Motion is colour/transform only, 120 to 420 ms, off under reduced motion.
+
 ## Not built yet
 
 Accounts Management and the three Reports pages show a placeholder: the reference schema has no accounting

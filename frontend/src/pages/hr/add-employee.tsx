@@ -2,8 +2,7 @@ import { useState, type FormEvent } from "react"
 import { Navigate, useNavigate } from "react-router-dom"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
-import { Page, PageHeader } from "@/components/common"
+import { FormSection, Page, PageHeader } from "@/components/common"
 import { toast } from "@/hooks/use-toast"
 import { useAuth } from "@/lib/auth"
 import { useCreateUser } from "@/lib/queries"
@@ -19,32 +18,26 @@ export default function AddEmployeePage() {
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (!form.user_group) return toast({ title: "Select a department / role", variant: "destructive" })
+    if (!form.user_group) return toast({ title: "Choose a group", description: "The group decides what this person can do.", variant: "destructive" })
     create.mutate(toUserInput(form, false), { onSuccess: () => navigate("/hr") })
   }
 
   return (
-    <Page>
-      <PageHeader title="Add Employee" />
+    <Page narrow>
+      <PageHeader title="New employee" description="Creates a sign-in for the ERP. The employee ID (USR-###) is assigned when you save." />
       <form onSubmit={submit}>
-        <Card className="dashboard-card">
-          <CardHeader>
-            <CardTitle>New employee</CardTitle>
-            <CardDescription>Creates a login for the ERP. The employee ID (USR-###) is assigned automatically.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <EmployeeFields form={form} setForm={setForm} canManage />
-          </CardContent>
-          <CardFooter className="flex justify-between">
-            <Button variant="outline" type="button" onClick={() => navigate("/hr")}>
-              Cancel
-            </Button>
-            <Button type="submit" className="btn-primary-gradient" disabled={create.isPending}>
-              {create.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Add Employee
-            </Button>
-          </CardFooter>
-        </Card>
+        <FormSection title="Employee" description="Their name, sign-in and group. Workers can be assigned production tasks.">
+          <EmployeeFields form={form} setForm={setForm} canManage />
+        </FormSection>
+        <div className="flex justify-end gap-2 border-t border-rule pt-6">
+          <Button variant="outline" onClick={() => navigate("/hr")}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={create.isPending}>
+            {create.isPending && <Loader2 className="animate-spin" />}
+            Create employee
+          </Button>
+        </div>
       </form>
     </Page>
   )

@@ -1,8 +1,9 @@
 import { useState } from "react"
+import { Link } from "react-router-dom"
 import { Plus, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Field, Page, PageHeader, Pill, SectionCard } from "@/components/common"
+import { Field, Loading, Nil, Page, PageHeader, Section } from "@/components/common"
 import { DataTable } from "@/components/data-table"
 import { useConfirm } from "@/components/confirm-dialog"
 import { FormDialog } from "@/components/erp-forms"
@@ -26,23 +27,23 @@ export default function AdminPage() {
 
   return (
     <Page>
-      <PageHeader title="Admin Panel" description={isAdmin ? "Configure operations and review access groups." : "Read-only: only admins can change settings."} />
-      <div className="grid gap-6 lg:grid-cols-3">
-        <SectionCard
-          className="lg:col-span-2"
-          title="Task Types (Operations)"
-          description="The machining operations drawings can require and tasks can be assigned for."
+      <PageHeader title="Settings" description={isAdmin ? "Operations the shop can perform and the groups people belong to." : "Read only. Ask an admin to change these settings."} />
+      <div className="grid gap-12 xl:grid-cols-[minmax(0,1fr)_320px]">
+        <Section
+          title="Operations"
+          description="The machining steps a drawing can require. Each one is a work center on the schedule."
           actions={
             isAdmin && (
               <Button
                 size="sm"
+                variant="outline"
                 onClick={() => {
                   setName("")
                   setDetails("")
                   setOpen(true)
                 }}
               >
-                <Plus className="mr-1 h-4 w-4" /> Add task type
+                <Plus /> Add operation
               </Button>
             )
           }
@@ -51,62 +52,76 @@ export default function AdminPage() {
             rows={types.data}
             isLoading={types.isLoading}
             error={types.error}
+            onRetry={() => types.refetch()}
             rowKey={(t) => String(t.task_type_id)}
             pageSize={20}
+            empty={{ title: "No operations defined", description: "Add the operations your shop performs, such as turning or milling." }}
             columns={[
-              { header: "#", cell: (t) => <span className="text-gray-500">{t.task_type_id}</span> },
-              { header: "Name", cell: (t) => <span className="font-medium">{t.task_type_name}</span> },
-              { header: "Details", cell: (t) => <span className="text-sm text-gray-600 dark:text-gray-300">{t.task_type_details ?? "—"}</span> },
-              { header: "Tasks", cell: (t) => usage.get(t.task_type_name) ?? 0, className: "text-center" },
+              { header: "Operation", cell: (t) => <span className="font-medium">{t.task_type_name}</span> },
+              { header: "Description", cell: (t) => <span className="text-ink-2">{t.task_type_details ?? <Nil>No description</Nil>}</span> },
+              { header: "Tasks", numeric: true, cell: (t) => <span className="tnum">{usage.get(t.task_type_name) ?? 0}</span> },
               {
                 header: <span className="sr-only">Actions</span>,
-                className: "text-right",
+                className: "w-10",
                 cell: (t) =>
                   isAdmin && !usage.get(t.task_type_name) ? (
                     <Button
                       variant="ghost"
-                      size="icon"
+                      size="icon-sm"
+                      aria-label={`Delete ${t.task_type_name}`}
                       onClick={async () => {
-                        if (await confirm({ title: `Delete “${t.task_type_name}”?`, confirmLabel: "Delete", destructive: true })) del.mutate(t.task_type_id)
+                        if (await confirm({ title: `Delete ${t.task_type_name}?`, description: "It is not used by any task, so nothing else changes.", confirmLabel: "Delete operation", destructive: true }))
+                          del.mutate(t.task_type_id)
                       }}
                     >
-                      <Trash2 className="h-4 w-4 text-destructive" />
+                      <Trash2 />
                     </Button>
                   ) : null,
               },
             ]}
           />
-        </SectionCard>
-        <SectionCard title="User Groups" description="Access groups from the reference schema.">
-          <div className="space-y-2">
-            {groups.data?.map((g) => {
-              const n = users.data?.filter((u) => u.user_group === g.id && u.is_active).length ?? 0
-              return (
-                <div key={g.id} className="flex items-center justify-between rounded-lg p-3 hover:bg-gray-50 dark:hover:bg-gray-800">
-                  <span className="font-medium">{g.name}</span>
-                  <Pill tone={n ? "blue" : "gray"}>
-                    {n} member{n === 1 ? "" : "s"}
-                  </Pill>
-                </div>
-              )
-            })}
-          </div>
-          <p className="mt-4 text-xs text-muted-foreground">Admins can add employees and task types. Manage memberships in Human Resources.</p>
-        </SectionCard>
+        </Section>
+
+        <Section title="Groups" description="Groups decide what each person can do.">
+          {groups.isLoading ? (
+            <Loading rows={5} />
+          ) : (
+            <ul className="divide-y divide-rule border-y border-rule">
+              {groups.data?.map((g) => {
+                const n = users.data?.filter((u) => u.user_group === g.id && u.is_active).length ?? 0
+                return (
+                  <li key={g.id} className="flex items-center justify-between py-2.5">
+                    <span className="font-medium">{g.name}</span>
+                    <span className="text-sm text-ink-3 tnum">
+                      {n} {n === 1 ? "person" : "people"}
+                    </span>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+          <p className="text-base text-ink-3">
+            Change someone's group from{" "}
+            <Link to="/hr" className="text-foreground underline underline-offset-2">
+              Employees
+            </Link>
+            .
+          </p>
+        </Section>
       </div>
       <FormDialog
         open={open}
         onOpenChange={setOpen}
-        title="Add task type"
-        submitLabel="Add task type"
+        title="Add operation"
+        submitLabel="Add operation"
         busy={create.isPending}
         onSubmit={() => create.mutate({ task_type_name: name, task_type_details: details || undefined }, { onSuccess: () => setOpen(false) })}
       >
-        <Field label="Name *" htmlFor="tt-name">
-          <Input id="tt-name" value={name} onChange={(e) => setName(e.target.value)} required placeholder="e.g. Honing" />
+        <Field label="Name" required htmlFor="tt-name">
+          <Input id="tt-name" value={name} onChange={(e) => setName(e.target.value)} required placeholder="Honing" />
         </Field>
-        <Field label="Details" htmlFor="tt-details">
-          <Input id="tt-details" value={details} onChange={(e) => setDetails(e.target.value)} placeholder="What this operation involves" />
+        <Field label="Description" htmlFor="tt-details">
+          <Input id="tt-details" value={details} onChange={(e) => setDetails(e.target.value)} placeholder="Finishing bores to size and surface finish" />
         </Field>
       </FormDialog>
     </Page>

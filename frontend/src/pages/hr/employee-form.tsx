@@ -41,36 +41,36 @@ export function EmployeeFields({
   const { data: groups = [] } = useUserGroups()
   const set = (k: keyof EmployeeFormState) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value })
   return (
-    <div className="space-y-5">
-      <div className="grid gap-5 md:grid-cols-2">
-        <Field label="Full name *" htmlFor="e-name">
-          <Input id="e-name" value={form.full_name} onChange={set("full_name")} required />
+    <div className="space-y-4">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Full name" required htmlFor="e-name">
+          <Input id="e-name" name="name" autoComplete="off" value={form.full_name} onChange={set("full_name")} required />
         </Field>
         <Field label="Position" htmlFor="e-pos">
-          <Input id="e-pos" value={form.position} onChange={set("position")} placeholder="e.g. CNC Operator" />
+          <Input id="e-pos" value={form.position} onChange={set("position")} placeholder="CNC operator" />
         </Field>
       </div>
-      <div className="grid gap-5 md:grid-cols-2">
-        <Field label="Username *" htmlFor="e-user" hint={editing ? "Usernames cannot be changed." : "Used to sign in."}>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Username" required htmlFor="e-user" hint={editing ? "Usernames cannot be changed." : "Used to sign in. At least 3 characters."}>
           <Input id="e-user" value={form.username} onChange={set("username")} required minLength={3} disabled={editing} autoComplete="off" />
         </Field>
-        <Field label={editing ? "New password" : "Password *"} htmlFor="e-pass" hint={editing ? "Leave blank to keep the current password." : "At least 6 characters."}>
+        <Field label={editing ? "New password" : "Password"} required={!editing} htmlFor="e-pass" hint={editing ? "Leave blank to keep the current password." : "At least 6 characters."}>
           <Input id="e-pass" type="password" value={form.password} onChange={set("password")} required={!editing} minLength={6} autoComplete="new-password" />
         </Field>
       </div>
-      <div className="grid gap-5 md:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Email" htmlFor="e-email">
-          <Input id="e-email" type="email" value={form.email} onChange={set("email")} />
+          <Input id="e-email" type="email" name="email" autoComplete="off" value={form.email} onChange={set("email")} />
         </Field>
         <Field label="Phone" htmlFor="e-phone">
-          <Input id="e-phone" value={form.phone_number} onChange={set("phone_number")} />
+          <Input id="e-phone" type="tel" inputMode="tel" name="phone" autoComplete="off" value={form.phone_number} onChange={set("phone_number")} />
         </Field>
       </div>
-      <div className="grid gap-5 md:grid-cols-2">
-        <Field label="Department / role *" hint={canManage ? "Admins can manage employees and task types." : "Only admins can change this."}>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Group" required hint={canManage ? "Admins manage employees and settings; workers receive tasks." : "Only admins can change this."}>
           <Select value={form.user_group} onValueChange={(v) => setForm({ ...form, user_group: v })} disabled={!canManage}>
             <SelectTrigger>
-              <SelectValue placeholder="Select group" />
+              <SelectValue placeholder="Choose a group" />
             </SelectTrigger>
             <SelectContent>
               {groups.map((g) => (
@@ -83,7 +83,7 @@ export function EmployeeFields({
         </Field>
         {editing && canManage && (
           <Field label="Account">
-            <label className="flex h-10 items-center gap-3 text-sm">
+            <label className="flex h-9 items-center gap-3 text-base">
               <Switch checked={form.is_active} onCheckedChange={(v) => setForm({ ...form, is_active: v })} /> {form.is_active ? "Active" : "Deactivated"}
             </label>
           </Field>

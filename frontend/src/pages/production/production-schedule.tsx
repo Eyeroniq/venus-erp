@@ -10,16 +10,12 @@ import { cn } from "@/lib/utils"
 type BarStatus = "completed" | "in-progress" | "overdue" | "awaiting-qa"
 
 const BAR_CLASSES: Record<BarStatus, string> = {
-  completed:
-    "bg-gradient-to-r from-green-100 to-green-200 border-green-300 text-green-800 dark:from-green-900/40 dark:to-green-800/40 dark:border-green-700 dark:text-green-300",
-  "awaiting-qa":
-    "bg-gradient-to-r from-purple-100 to-purple-200 border-purple-300 text-purple-800 dark:from-purple-900/40 dark:to-purple-800/40 dark:border-purple-700 dark:text-purple-300",
-  "in-progress":
-    "bg-gradient-to-r from-blue-100 to-blue-200 border-blue-300 text-blue-800 dark:from-blue-900/40 dark:to-blue-800/40 dark:border-blue-700 dark:text-blue-300",
-  overdue:
-    "bg-gradient-to-r from-red-100 to-red-200 border-red-300 text-red-800 dark:from-red-900/40 dark:to-red-800/40 dark:border-red-700 dark:text-red-300",
+  completed: "bg-success-soft text-success border-success",
+  "awaiting-qa": "bg-signal-soft text-signal border-signal",
+  "in-progress": "bg-info-soft text-info border-info",
+  overdue: "bg-danger-soft text-danger border-danger",
 }
-const LABEL: Record<BarStatus, string> = { completed: "Done", "awaiting-qa": "QA", "in-progress": "Active", overdue: "Late" }
+const LABEL: Record<BarStatus, string> = { completed: "Passed", "awaiting-qa": "QA", "in-progress": "Active", overdue: "Late" }
 
 interface Bar {
   task: Task
@@ -70,22 +66,22 @@ export function ProductionSchedule() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="outline" size="icon" onClick={() => setWeekStart(addDays(weekStart, -7))} aria-label="Previous week">
+        <Button variant="outline" size="icon-sm" onClick={() => setWeekStart(addDays(weekStart, -7))} aria-label="Previous week">
           <ChevronLeft className="h-4 w-4" />
         </Button>
         <Button variant="outline" size="sm" onClick={() => setWeekStart(startOfWeek(new Date(), { weekStartsOn: 1 }))}>
           This week
         </Button>
-        <Button variant="outline" size="icon" onClick={() => setWeekStart(addDays(weekStart, 7))} aria-label="Next week">
+        <Button variant="outline" size="icon-sm" onClick={() => setWeekStart(addDays(weekStart, 7))} aria-label="Next week">
           <ChevronRight className="h-4 w-4" />
         </Button>
-        <span className="ml-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-          {format(weekStart, "dd MMM")} – {format(weekEnd, "dd MMM yyyy")}
+        <span className="ml-2 text-base font-medium tnum">
+          {format(weekStart, "d MMM")} to {format(weekEnd, "d MMM yyyy")}
         </span>
-        <div className="ml-auto flex flex-wrap gap-3 text-xs">
+        <div className="ml-auto flex flex-wrap gap-4 text-sm text-ink-3">
           {(Object.keys(BAR_CLASSES) as BarStatus[]).map((s) => (
             <span key={s} className="flex items-center gap-1">
-              <span className={cn("inline-block h-3 w-3 rounded border", BAR_CLASSES[s])} />
+              <span className={cn("inline-block h-2.5 w-2.5 rounded-sm border-l-2", BAR_CLASSES[s])} />
               {s === "completed" ? "QA passed" : s === "awaiting-qa" ? "Awaiting QA" : s === "overdue" ? "Overdue" : "In progress"}
             </span>
           ))}
@@ -95,38 +91,38 @@ export function ProductionSchedule() {
       {isLoading ? (
         <Loading />
       ) : rows.length === 0 ? (
-        <Empty>No tasks scheduled this week</Empty>
+        <Empty title="No tasks this week" description="Tasks appear here from the day they are assigned until they are done. Try another week." />
       ) : (
         <div className="w-full overflow-x-auto">
           <div className="min-w-[900px]">
             <div className="grid grid-cols-8 gap-2 mb-3">
-              <div className="font-medium text-gray-800 dark:text-white">Work Center</div>
+              <div className="text-sm font-medium text-ink-3">Work center</div>
               {days.map((d) => (
                 <div
                   key={d.toISOString()}
-                  className={cn("text-center text-sm font-medium text-gray-800 dark:text-white rounded-md py-1", isSameDay(d, today) && "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200")}
+                  className={cn("rounded-md py-1 text-center text-sm font-medium", isSameDay(d, today) ? "bg-ink text-paper" : "text-ink-2")}
                 >
                   {format(d, "EEE")}
-                  <div className="text-xs font-normal text-gray-500">{format(d, "dd MMM")}</div>
+                  <div className={cn("text-xs font-normal tnum", isSameDay(d, today) ? "text-paper/70" : "text-ink-3")}>{format(d, "d MMM")}</div>
                 </div>
               ))}
             </div>
-            <div className="space-y-3">
+            <div className="space-y-2">
               {rows.map(({ center, bars, lanes }) => (
                 <div key={center} className="grid grid-cols-8 gap-2">
-                  <div className="py-2 text-sm font-medium text-gray-800 dark:text-white">
+                  <div className="py-2 text-base font-medium">
                     {center}
-                    <div className="text-xs font-normal text-gray-500">{bars.length} task{bars.length === 1 ? "" : "s"}</div>
+                    <div className="text-sm font-normal text-ink-3 tnum">{bars.length} task{bars.length === 1 ? "" : "s"}</div>
                   </div>
                   <div
-                    className="col-span-7 relative bg-gray-100 dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700"
+                    className="relative col-span-7 rounded-md bg-paper-2"
                     style={{ height: lanes * 56 + 8 }}
                   >
                     {bars.map((b) => (
                       <div
                         key={b.task.task_id}
                         title={`${b.task.task_id} · ${b.task.drawing_name} (${b.task.po_id})\n${b.task.user_full_name ?? b.task.username} · due ${b.task.due_date}`}
-                        className={cn("absolute rounded-md border px-2 py-1 flex flex-col justify-center text-xs shadow-sm overflow-hidden", BAR_CLASSES[b.status])}
+                        className={cn("absolute flex flex-col justify-center overflow-hidden rounded-[5px] border-l-[3px] px-2 py-1 text-sm", BAR_CLASSES[b.status])}
                         style={{
                           left: `calc(${(b.start / 7) * 100}% + 2px)`,
                           width: `calc(${(b.span / 7) * 100}% - 4px)`,
@@ -134,12 +130,12 @@ export function ProductionSchedule() {
                           height: 52,
                         }}
                       >
-                        <div className="font-medium truncate">{b.task.drawing_name}</div>
+                        <div className="truncate font-medium">{b.task.drawing_name}</div>
                         <div className="flex items-center gap-1">
-                          <span className="truncate">
+                          <span className="truncate opacity-80 tnum">
                             {b.task.task_id} · {b.task.user_full_name?.split(" ")[0] ?? b.task.username}
                           </span>
-                          <span className="ml-auto shrink-0 rounded bg-white/60 px-1 text-[10px] font-semibold dark:bg-black/20">{LABEL[b.status]}</span>
+                          <span className="ml-auto shrink-0 text-xs font-medium">{LABEL[b.status]}</span>
                         </div>
                       </div>
                     ))}

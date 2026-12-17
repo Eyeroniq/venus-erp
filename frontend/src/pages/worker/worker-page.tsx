@@ -1,9 +1,8 @@
 import { useSearchParams } from "react-router-dom"
 import { isToday, parseISO } from "date-fns"
-import { AlertTriangle, CheckCircle, FileCheck, ShieldCheck } from "lucide-react"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Page, PageHeader, SectionCard, StatCard, StatGrid } from "@/components/common"
+import { Metric, Metrics, Page, PageHeader } from "@/components/common"
 import { TasksTable } from "@/components/tasks-table"
 import { useAuth } from "@/lib/auth"
 import { useTasks, useUsers } from "@/lib/queries"
@@ -12,27 +11,36 @@ export default function WorkerPage() {
   const { user } = useAuth()
   const [params, setParams] = useSearchParams()
   const viewing = params.get("user") ?? user?.user_id ?? ""
+  const tab = params.get("tab") ?? "open"
   const isSelf = viewing === user?.user_id
   const { data: users = [] } = useUsers(true)
-  const { data: tasks, isLoading, error } = useTasks(isSelf ? { mine: true } : { user_id: viewing })
-  const person = users.find((u) => u.user_id === viewing)
+  const q = useTasks(isSelf ? { mine: true } : { user_id: viewing })
+  const tasks = q.data
+  const person = isSelf ? user : users.find((u) => u.user_id === viewing)
 
-  const open = tasks?.filter((t) => !t.status) ?? []
-  const done = tasks?.filter((t) => t.status) ?? []
-  const overdue = open.filter((t) => t.is_overdue)
-  const dueToday = open.filter((t) => isToday(parseISO(t.due_date)))
-  const doneToday = done.filter((t) => t.completed_at && isToday(parseISO(t.completed_at)))
-  const qaPassed = done.filter((t) => t.qa_status).length
+  const open = tasks?.filter((t) => !t.status)
+  const done = tasks?.filter((t) => t.status)
+  const overdue = open?.filter((t) => t.is_overdue) ?? []
+  const dueToday = open?.filter((t) => isToday(parseISO(t.due_date))) ?? []
+  const doneToday = done?.filter((t) => t.completed_at && isToday(parseISO(t.completed_at))) ?? []
+  const qaPassed = done?.filter((t) => t.qa_status).length ?? 0
+
+  const setParam = (key: string, value: string | null) => {
+    const next = new URLSearchParams(params)
+    if (value) next.set(key, value)
+    else next.delete(key)
+    setParams(next, { replace: true })
+  }
 
   return (
     <Page>
       <PageHeader
-        title={isSelf ? "Worker Dashboard" : `Tasks · ${person?.full_name ?? person?.username ?? viewing}`}
-        description={isSelf ? "Your assigned production tasks." : `${person?.position ?? ""}`}
+        title={isSelf ? "My work" : (person?.full_name ?? person?.username ?? viewing)}
+        description={isSelf ? "Your production tasks. Mark each one done when the operation is finished and QA will inspect it." : `${person?.position ?? person?.group_name ?? ""}. Tasks assigned to them.`}
         actions={
-          <Select value={viewing} onValueChange={(v) => setParams(v === user?.user_id ? {} : { user: v }, { replace: true })}>
-            <SelectTrigger className="w-[240px] bg-white dark:bg-gray-800">
-              <SelectValue placeholder="Select employee" />
+          <Select value={viewing} onValueChange={(v) => setParam("user", v === user?.user_id ? null : v)}>
+            <SelectTrigger className="w-[260px]" aria-label="Show tasks for">
+              <SelectValue placeholder="Choose a person" />
             </SelectTrigger>
             <SelectContent>
               {user && <SelectItem value={user.user_id}>My tasks</SelectItem>}
@@ -40,40 +48,56 @@ export default function WorkerPage() {
                 .filter((u) => u.user_id !== user?.user_id)
                 .map((u) => (
                   <SelectItem key={u.user_id} value={u.user_id}>
-                    {u.full_name ?? u.username} ({u.open_tasks} open)
+                    {u.full_name ?? u.username}, {u.open_tasks} open
                   </SelectItem>
                 ))}
             </SelectContent>
           </Select>
         }
       />
-      <StatGrid>
-        <StatCard color="blue" icon={FileCheck} title="Open Tasks" loading={isLoading} value={open.length} hint={`${dueToday.length} due today`} />
-        <StatCard color="green" icon={CheckCircle} title="Completed Today" loading={isLoading} value={doneToday.length} hint={`${done.length} completed in total`} />
-        <StatCard
-          color="purple"
-          icon={ShieldCheck}
-          title="Quality Score"
-          loading={isLoading}
-          value={done.length ? `${Math.round((qaPassed / done.length) * 100)}%` : "—"}
-          hint={`${qaPassed} of ${done.length} passed QA`}
+      <Metrics>
+        <Metric label="Open tasks" loading={q.isLoading} value={open?.length} context={`${dueToday.length} due today`} />
+        <Metric
+          label="Overdue"
+          loading={q.isLoading}
+          value={overdue.length}
+          context={overdue.length ? "Past their due date" : "All on schedule"}
+          tone={overdue.length ? "danger" : undefined}
         />
-        <StatCard color="amber" icon={AlertTriangle} title="Overdue" loading={isLoading} value={overdue.length} hint={overdue.length ? "Past due date" : "All on schedule"} />
-      </StatGrid>
-      <Tabs defaultValue="open" className="space-y-6">
-        <TabsList className="tabs-enhanced">
-          <TabsTrigger value="open">Open Tasks</TabsTrigger>
-          <TabsTrigger value="done">Completed</TabsTrigger>
+        <Metric label="Done today" loading={q.isLoading} value={doneToday.length} context={`${done?.length ?? 0} done in total`} />
+        <Metric
+          label="Passed QA"
+          loading={q.isLoading}
+          value={done?.length ? `${Math.round((qaPassed / done.length) * 100)}%` : "No data"}
+          context={`${qaPassed} of ${done?.length ?? 0} finished tasks`}
+        />
+      </Metrics>
+      <Tabs value={tab} onValueChange={(t) => setParam("tab", t === "open" ? null : t)}>
+        <TabsList>
+          <TabsTrigger value="open">Open</TabsTrigger>
+          <TabsTrigger value="done">Done</TabsTrigger>
         </TabsList>
         <TabsContent value="open">
-          <SectionCard title="Assigned Tasks" description="Mark a task complete when the operation is finished; QA will inspect it.">
-            <TasksTable tasks={open} isLoading={isLoading} error={error} mode="worker" hideAssignee empty="No open tasks 🎉" />
-          </SectionCard>
+          <TasksTable
+            tasks={open}
+            isLoading={q.isLoading}
+            error={q.error}
+            onRetry={() => q.refetch()}
+            mode="worker"
+            hideAssignee
+            empty={{ title: "No open tasks", description: isSelf ? "New tasks appear here when a supervisor assigns them to you." : "Nothing is assigned right now." }}
+          />
         </TabsContent>
         <TabsContent value="done">
-          <SectionCard title="Completed Tasks" description="Finished work and its inspection result.">
-            <TasksTable tasks={done} isLoading={isLoading} error={error} mode="worker" hideAssignee empty="Nothing completed yet" />
-          </SectionCard>
+          <TasksTable
+            tasks={done}
+            isLoading={q.isLoading}
+            error={q.error}
+            onRetry={() => q.refetch()}
+            mode="worker"
+            hideAssignee
+            empty={{ title: "Nothing done yet", description: "Finished tasks and their inspection result are listed here." }}
+          />
         </TabsContent>
       </Tabs>
     </Page>

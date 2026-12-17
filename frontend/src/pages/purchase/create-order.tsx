@@ -2,13 +2,11 @@ import { useState, type FormEvent } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import { Loader2, Plus, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
-import { Field, Page, PageHeader } from "@/components/common"
+import { Field, FormSection, Page, PageHeader } from "@/components/common"
 import { CompanyDialog, TaskTypePicker } from "@/components/erp-forms"
 import { toast } from "@/hooks/use-toast"
 import { fmtMoney, isoDate } from "@/lib/format"
@@ -37,127 +35,96 @@ export default function CreatePurchaseOrderPage() {
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    const fail = (description: string) => toast({ title: "Cannot create order", description, variant: "destructive" })
-    if (!company) return fail("Please select a company")
-    if (!deadline) return fail("Please pick a deadline")
-    if (price === "" || Number(price) < 0) return fail("Enter the order value")
-    const rows = drawings.filter((d) => d.drawing_name.trim())
+    const fail = (description: string, focus?: string) => {
+      toast({ title: "The order was not created", description, variant: "destructive" })
+      if (focus) document.getElementById(focus)?.focus()
+    }
+    if (!company) return fail("Choose the customer company.", "po-company")
+    if (!deadline) return fail("Pick a deadline.", "po-deadline")
+    if (price === "" || Number(price) < 0) return fail("Enter the order value in rupees.", "po-price")
     create.mutate(
       {
         company_id: company,
         deadline_date: isoDate(deadline),
         price: Number(price),
         notes: notes || null,
-        drawings: rows.map((d) => ({ drawing_name: d.drawing_name.trim(), task_type_ids: d.task_type_ids })),
+        drawings: drawings
+          .filter((d) => d.drawing_name.trim())
+          .map((d) => ({ drawing_name: d.drawing_name.trim(), task_type_ids: d.task_type_ids })),
       },
       { onSuccess: (po) => navigate(`/purchase/${po.po_id}`) },
     )
   }
 
   return (
-    <Page>
-      <PageHeader title="Create Purchase Order" />
-      <form onSubmit={submit}>
-        <Card className="dashboard-card">
-          <CardHeader>
-            <CardTitle>New customer order</CardTitle>
-            <CardDescription>Record a purchase order and the drawings (parts) it covers. IDs such as PO-007 are assigned automatically.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <Field label="Company *">
-                <div className="flex gap-2">
-                  <Select value={company} onValueChange={setCompany}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select company" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {companies
-                        .filter((c) => c.is_active || c.company_id === company)
-                        .map((c) => (
-                          <SelectItem key={c.company_id} value={c.company_id}>
-                            {c.company_name}
-                          </SelectItem>
-                        ))}
-                    </SelectContent>
-                  </Select>
-                  <Button type="button" variant="outline" size="icon" onClick={() => setCompanyOpen(true)} title="Add company">
-                    <Plus className="h-4 w-4" />
-                  </Button>
-                </div>
-              </Field>
-              <Field label="Deadline *">
-                <DatePicker date={deadline} setDate={setDeadline} />
-              </Field>
-              <Field label="Order value (₹) *" htmlFor="price" hint={price ? fmtMoney(Number(price)) : undefined}>
-                <Input id="price" type="number" min="0" step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="0.00" />
-              </Field>
+    <Page narrow>
+      <PageHeader title="New purchase order" description="The order number (PO-###) and drawing numbers are assigned when you save." />
+      <form onSubmit={submit} noValidate>
+        <FormSection title="Order" description="Who ordered, by when, and for how much.">
+          <Field label="Customer" htmlFor="po-company" required>
+            <div className="flex gap-2">
+              <Select value={company} onValueChange={setCompany}>
+                <SelectTrigger id="po-company">
+                  <SelectValue placeholder="Choose a company" />
+                </SelectTrigger>
+                <SelectContent>
+                  {companies
+                    .filter((c) => c.is_active || c.company_id === company)
+                    .map((c) => (
+                      <SelectItem key={c.company_id} value={c.company_id}>
+                        {c.company_name}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+              <Button variant="outline" onClick={() => setCompanyOpen(true)}>
+                <Plus /> New
+              </Button>
             </div>
-
-            <Field label="Notes" htmlFor="notes">
-              <Textarea id="notes" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Delivery terms, special instructions…" />
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Deadline" htmlFor="po-deadline" required>
+              <DatePicker id="po-deadline" date={deadline} setDate={setDeadline} />
             </Field>
+            <Field label="Order value (₹)" htmlFor="po-price" required hint={price ? fmtMoney(Number(price)) : undefined}>
+              <Input id="po-price" name="price" inputMode="decimal" type="number" min="0" step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="125000" />
+            </Field>
+          </div>
+          <Field label="Notes" htmlFor="po-notes" hint="Delivery terms or special instructions, if any.">
+            <Textarea id="po-notes" name="notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
+          </Field>
+        </FormSection>
 
-            <div className="space-y-3">
-              <div className="flex items-end justify-between">
-                <div>
-                  <h3 className="text-lg font-medium">Drawings</h3>
-                  <p className="text-sm text-muted-foreground">Each drawing is a part to manufacture, with the operations it needs.</p>
-                </div>
-                <Button type="button" size="sm" onClick={() => setDrawings([...drawings, { key: Date.now(), drawing_name: "", task_type_ids: [] }])}>
-                  <Plus className="h-4 w-4 mr-1" /> Add drawing
+        <FormSection title="Drawings" description="Each drawing is a part to manufacture, with the operations it goes through. You can add more later.">
+          <ol className="space-y-3">
+            {drawings.map((d, i) => (
+              <li key={d.key} className="grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]">
+                <Field label={`Drawing ${i + 1} name`} htmlFor={`dr-${d.key}`}>
+                  <Input id={`dr-${d.key}`} value={d.drawing_name} onChange={(e) => updateRow(d.key, { drawing_name: e.target.value })} placeholder="Gear shaft 32T" />
+                </Field>
+                <Field label="Operations">
+                  <TaskTypePicker value={d.task_type_ids} onChange={(ids) => updateRow(d.key, { task_type_ids: ids })} />
+                </Field>
+                <Button variant="ghost" size="icon" aria-label={`Remove drawing ${i + 1}`} onClick={() => setDrawings(drawings.filter((x) => x.key !== d.key))}>
+                  <Trash2 />
                 </Button>
-              </div>
-              <div className="border rounded-md">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-10">#</TableHead>
-                      <TableHead className="w-[40%]">Drawing / part name</TableHead>
-                      <TableHead>Operations required</TableHead>
-                      <TableHead className="w-[50px]" />
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {drawings.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={4} className="text-center text-muted-foreground py-6">
-                          No drawings yet — you can also add them later from the order page.
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      drawings.map((d, i) => (
-                        <TableRow key={d.key}>
-                          <TableCell className="text-muted-foreground">{i + 1}</TableCell>
-                          <TableCell>
-                            <Input value={d.drawing_name} onChange={(e) => updateRow(d.key, { drawing_name: e.target.value })} placeholder="e.g. Gear Shaft 32T" />
-                          </TableCell>
-                          <TableCell>
-                            <TaskTypePicker value={d.task_type_ids} onChange={(ids) => updateRow(d.key, { task_type_ids: ids })} />
-                          </TableCell>
-                          <TableCell>
-                            <Button type="button" variant="ghost" size="icon" onClick={() => setDrawings(drawings.filter((x) => x.key !== d.key))}>
-                              <Trash2 className="h-4 w-4 text-destructive" />
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      ))
-                    )}
-                  </TableBody>
-                </Table>
-              </div>
-            </div>
-          </CardContent>
-          <CardFooter className="flex justify-between">
-            <Button variant="outline" type="button" onClick={() => navigate("/purchase")}>
-              Cancel
-            </Button>
-            <Button type="submit" className="btn-primary-gradient" disabled={create.isPending}>
-              {create.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Create Purchase Order
-            </Button>
-          </CardFooter>
-        </Card>
+              </li>
+            ))}
+          </ol>
+          <Button variant="outline" size="sm" onClick={() => setDrawings([...drawings, { key: Date.now(), drawing_name: "", task_type_ids: [] }])}>
+            <Plus /> Add drawing
+          </Button>
+        </FormSection>
+
+        <div className="flex justify-end gap-2 border-t border-rule pt-6">
+          <Button variant="outline" onClick={() => navigate("/purchase")}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={create.isPending}>
+            {create.isPending && <Loader2 className="animate-spin" />}
+            Create order
+          </Button>
+        </div>
       </form>
       <CompanyDialog open={companyOpen} onOpenChange={setCompanyOpen} />
     </Page>

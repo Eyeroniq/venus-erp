@@ -1,18 +1,16 @@
 import { useEffect, useState } from "react"
-import { Link, useNavigate } from "react-router-dom"
-import { Briefcase, FileEdit, MoreHorizontal, Trash2, UserCheck, UserPlus, UserX, Users } from "lucide-react"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { Link, useNavigate, useSearchParams } from "react-router-dom"
+import { Briefcase, MoreHorizontal, Pencil, Trash2, UserCheck, UserPlus, UserX } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Page, PageHeader, Pill, SectionCard, StatCard, StatGrid } from "@/components/common"
+import { Metric, Metrics, Nil, Page, PageHeader, Pill, type Tone } from "@/components/common"
 import { DataTable, type Column } from "@/components/data-table"
 import { useConfirm } from "@/components/confirm-dialog"
 import { FormDialog } from "@/components/erp-forms"
@@ -50,15 +48,9 @@ function EditEmployeeDialog({ user, onClose }: { user: User | null; onClose: () 
   )
 }
 
-const GROUP_TONE: Record<string, "purple" | "blue" | "green" | "amber" | "gray"> = {
-  Admin: "purple",
-  Production: "blue",
-  Worker: "green",
-  QA: "amber",
-  Accounts: "gray",
-}
+const GROUP_TONE: Record<string, Tone> = { Admin: "signal", Production: "info", Worker: "neutral", QA: "warning", Accounts: "neutral" }
 
-function EmployeeTable({ users, isLoading, error }: { users?: User[]; isLoading: boolean; error: Error | null }) {
+function EmployeeTable({ users, isLoading, error, onRetry, emptyTitle }: { users?: User[]; isLoading: boolean; error: Error | null; onRetry: () => void; emptyTitle: string }) {
   const { user: me, isAdmin } = useAuth()
   const update = useUpdateUser()
   const del = useDeleteUser()
@@ -71,66 +63,62 @@ function EmployeeTable({ users, isLoading, error }: { users?: User[]; isLoading:
       header: "Employee",
       cell: (u) => (
         <div className="flex items-center gap-3">
-          <Avatar className="h-10 w-10 border-2 border-white shadow-md dark:border-gray-700">
-            <AvatarFallback className="bg-gradient-to-br from-purple-500 to-purple-600 text-white">{initials(u.full_name ?? u.username)}</AvatarFallback>
-          </Avatar>
-          <div>
-            <div className="font-medium text-gray-800 dark:text-white">{u.full_name ?? u.username}</div>
-            <div className="text-xs text-gray-500 dark:text-gray-400">
-              {u.user_id} · @{u.username}
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-paper-3 text-sm font-medium text-ink-2">{initials(u.full_name ?? u.username)}</span>
+          <div className="min-w-0">
+            <div className="truncate font-medium">{u.full_name ?? u.username}</div>
+            <div className="text-sm text-ink-3 tnum">
+              {u.user_id} · {u.username}
             </div>
           </div>
         </div>
       ),
     },
-    { header: "Position", cell: (u) => <span className="font-medium text-gray-700 dark:text-gray-300">{u.position ?? "—"}</span> },
-    { header: "Department", cell: (u) => <Pill tone={GROUP_TONE[u.group_name] ?? "gray"}>{u.group_name}</Pill> },
+    { header: "Position", cell: (u) => u.position ?? <Nil>Not set</Nil> },
+    { header: "Group", cell: (u) => <Pill tone={GROUP_TONE[u.group_name] ?? "neutral"}>{u.group_name}</Pill> },
     {
       header: "Contact",
       cell: (u) => (
-        <div className="text-sm">
-          <div className="text-gray-700 dark:text-gray-300">{u.email ?? "—"}</div>
-          <div className="text-xs text-gray-500 dark:text-gray-400">{u.phone_number}</div>
+        <div>
+          <div>{u.email ?? <Nil>No email</Nil>}</div>
+          {u.phone_number && <div className="text-sm text-ink-3 tnum">{u.phone_number}</div>}
         </div>
       ),
     },
-    { header: "Open Tasks", cell: (u) => <span className="font-medium">{u.open_tasks}</span>, className: "text-center" },
-    { header: "Last Login", cell: (u) => <span className="text-xs text-gray-500">{u.last_login ? fmtDateTime(u.last_login) : "Never"}</span> },
-    { header: "Status", cell: (u) => <Pill tone={u.is_active ? "green" : "amber"}>{u.is_active ? "Active" : "Inactive"}</Pill> },
+    { header: "Open tasks", numeric: true, cell: (u) => <span className="tnum">{u.open_tasks}</span> },
+    { header: "Last sign in", cell: (u) => <span className="whitespace-nowrap text-sm text-ink-3">{fmtDateTime(u.last_login)}</span> },
+    { header: "Account", cell: (u) => (u.is_active ? <Pill tone="success">Active</Pill> : <Pill tone="neutral">Deactivated</Pill>) },
     {
       header: <span className="sr-only">Actions</span>,
-      className: "text-right",
+      className: "w-10",
       cell: (u) =>
         isAdmin || u.user_id === me?.user_id ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon">
-                <MoreHorizontal className="h-4 w-4" />
-                <span className="sr-only">Open menu</span>
+              <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${u.full_name ?? u.username}`}>
+                <MoreHorizontal />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-[180px]">
-              <DropdownMenuLabel>Actions</DropdownMenuLabel>
+            <DropdownMenuContent align="end" className="w-48">
               <DropdownMenuItem onClick={() => setEditing(u)}>
-                <FileEdit className="mr-2 h-4 w-4 text-amber-500" /> Edit employee
+                <Pencil /> Edit employee
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => navigate(`/worker?user=${u.user_id}`)}>
-                <Briefcase className="mr-2 h-4 w-4 text-blue-500" /> View tasks
+                <Briefcase /> View tasks
               </DropdownMenuItem>
               {isAdmin && u.user_id !== me?.user_id && (
                 <>
                   <DropdownMenuItem onClick={() => update.mutate({ id: u.user_id, is_active: !u.is_active })}>
-                    {u.is_active ? <UserX className="mr-2 h-4 w-4 text-purple-500" /> : <UserCheck className="mr-2 h-4 w-4 text-green-500" />}
+                    {u.is_active ? <UserX /> : <UserCheck />}
                     {u.is_active ? "Deactivate" : "Reactivate"}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
-                    className="text-red-600 dark:text-red-400"
+                    className="text-danger focus:text-danger"
                     onClick={async () => {
                       if (
                         await confirm({
                           title: `Delete ${u.full_name ?? u.username}?`,
-                          description: "Employees with task history cannot be deleted; deactivate them instead.",
+                          description: "Employees with task history cannot be deleted. Deactivate them instead.",
                           confirmLabel: "Delete employee",
                           destructive: true,
                         })
@@ -138,7 +126,7 @@ function EmployeeTable({ users, isLoading, error }: { users?: User[]; isLoading:
                         del.mutate(u.user_id)
                     }}
                   >
-                    <Trash2 className="mr-2 h-4 w-4" /> Delete employee
+                    <Trash2 /> Delete employee
                   </DropdownMenuItem>
                 </>
               )}
@@ -156,9 +144,12 @@ function EmployeeTable({ users, isLoading, error }: { users?: User[]; isLoading:
         rowKey={(u) => u.user_id}
         isLoading={isLoading}
         error={error}
+        onRetry={onRetry}
         searchText={(u) => `${u.user_id} ${u.username} ${u.full_name ?? ""} ${u.position ?? ""} ${u.group_name} ${u.email ?? ""}`}
-        searchPlaceholder="Search employees…"
-        rowClassName={(u) => (u.is_active ? undefined : "opacity-60")}
+        searchPlaceholder="Filter by name, role or ID"
+        searchParam="q"
+        rowClassName={(u) => (u.is_active ? undefined : "text-ink-3")}
+        empty={emptyTitle}
       />
       <EditEmployeeDialog user={editing} onClose={() => setEditing(null)} />
     </>
@@ -167,53 +158,51 @@ function EmployeeTable({ users, isLoading, error }: { users?: User[]; isLoading:
 
 export default function HRPage() {
   const { isAdmin } = useAuth()
-  const { data: users, isLoading, error } = useUsers()
+  const [params, setParams] = useSearchParams()
+  const tab = params.get("tab") ?? "all"
+  const q = useUsers()
+  const users = q.data
   const active = users?.filter((u) => u.is_active) ?? []
   const workers = active.filter((u) => u.group_name === "Worker")
   const busy = workers.filter((u) => u.open_tasks > 0).length
   const openTasks = active.reduce((s, u) => s + u.open_tasks, 0)
-  const groups = new Set(active.map((u) => u.group_name)).size
+  const loading = q.isLoading
 
   return (
     <Page>
       <PageHeader
-        title="Human Resources"
+        title="Employees"
+        description="Everyone with an ERP account, their role and their current workload."
         actions={
           isAdmin && (
-            <Button className="btn-primary-gradient" asChild>
+            <Button asChild>
               <Link to="/hr/add-employee">
-                <UserPlus className="mr-2 h-4 w-4" /> Add Employee
+                <UserPlus /> New employee
               </Link>
             </Button>
           )
         }
       />
-      <StatGrid>
-        <StatCard color="purple" icon={Users} title="Total Employees" loading={isLoading} value={users?.length} hint={`${active.length} active accounts`} />
-        <StatCard color="green" icon={UserCheck} title="Shop-floor Workers" loading={isLoading} value={workers.length} hint={`${busy} with open tasks`} />
-        <StatCard color="blue" icon={Briefcase} title="Open Tasks" loading={isLoading} value={openTasks} hint={workers.length ? `${(openTasks / Math.max(1, workers.length)).toFixed(1)} per worker` : undefined} />
-        <StatCard color="amber" icon={Users} title="Departments" loading={isLoading} value={groups} hint="Admin, Production, Worker, QA, Accounts" />
-      </StatGrid>
-      <Tabs defaultValue="all" className="space-y-6">
-        <TabsList className="tabs-enhanced">
-          <TabsTrigger value="all">Employees</TabsTrigger>
+      <Metrics>
+        <Metric label="Active accounts" loading={loading} value={active.length} context={users && `${users.length - active.length} deactivated`} />
+        <Metric label="Shop-floor workers" loading={loading} value={workers.length} context={`${busy} with open tasks`} to="/hr?tab=workers" />
+        <Metric label="Open tasks" loading={loading} value={openTasks} context={workers.length ? `${(openTasks / workers.length).toFixed(1)} per worker` : undefined} />
+        <Metric label="Groups" loading={loading} value={new Set(active.map((u) => u.group_name)).size} context="Admin, production, worker, QA, accounts" />
+      </Metrics>
+      <Tabs value={tab} onValueChange={(t) => setParams({ tab: t }, { replace: true })}>
+        <TabsList>
+          <TabsTrigger value="all">Everyone</TabsTrigger>
           <TabsTrigger value="workers">Workers</TabsTrigger>
-          <TabsTrigger value="inactive">Inactive</TabsTrigger>
+          <TabsTrigger value="inactive">Deactivated</TabsTrigger>
         </TabsList>
         <TabsContent value="all">
-          <SectionCard title="Employee Directory" description="View and manage all employees in the system.">
-            <EmployeeTable users={users} isLoading={isLoading} error={error} />
-          </SectionCard>
+          <EmployeeTable users={users} isLoading={loading} error={q.error} onRetry={() => q.refetch()} emptyTitle="No employees yet" />
         </TabsContent>
         <TabsContent value="workers">
-          <SectionCard title="Workers" description="Shop-floor operators and their current workload.">
-            <EmployeeTable users={users?.filter((u) => u.group_name === "Worker" && u.is_active)} isLoading={isLoading} error={error} />
-          </SectionCard>
+          <EmployeeTable users={users?.filter((u) => u.group_name === "Worker" && u.is_active)} isLoading={loading} error={q.error} onRetry={() => q.refetch()} emptyTitle="No active workers" />
         </TabsContent>
         <TabsContent value="inactive">
-          <SectionCard title="Inactive Employees" description="Deactivated accounts cannot sign in or receive tasks.">
-            <EmployeeTable users={users?.filter((u) => !u.is_active)} isLoading={isLoading} error={error} />
-          </SectionCard>
+          <EmployeeTable users={users?.filter((u) => !u.is_active)} isLoading={loading} error={q.error} onRetry={() => q.refetch()} emptyTitle="No deactivated accounts" />
         </TabsContent>
       </Tabs>
     </Page>

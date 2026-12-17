@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { Link } from "react-router-dom"
-import { CheckCircle, MoreHorizontal, RotateCcw, ShieldCheck, ShieldX, Trash2 } from "lucide-react"
+import { Check, MoreHorizontal, RotateCcw, ShieldCheck, ShieldX, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -12,8 +12,8 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
-import { Field, TaskStatusPill } from "@/components/common"
-import { DataTable, type Column } from "@/components/data-table"
+import { Field, Nil, TaskStatusPill } from "@/components/common"
+import { DataTable, type Column, type EmptySpec } from "@/components/data-table"
 import { useConfirm } from "@/components/confirm-dialog"
 import { FormDialog } from "@/components/erp-forms"
 import { dueLabel, fmtDate, fmtNumber } from "@/lib/format"
@@ -40,6 +40,7 @@ export function RejectDialog({ task, onClose }: { task: Task | null; onClose: ()
       title={`Reject ${task?.task_id}`}
       description="A quality issue is logged and the task goes back to the worker for rework."
       submitLabel="Reject task"
+      destructive
       busy={qa.isPending}
       onSubmit={() => task && qa.mutate({ id: task.task_id, passed: false, notes: notes || undefined, severity }, { onSuccess: onClose })}
     >
@@ -57,8 +58,8 @@ export function RejectDialog({ task, onClose }: { task: Task | null; onClose: ()
           </SelectContent>
         </Select>
       </Field>
-      <Field label="What is wrong?">
-        <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} placeholder="Measured values, defect description…" />
+      <Field label="What is wrong" htmlFor="reject-notes" hint="Measured values and where the defect is.">
+        <Textarea id="reject-notes" value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} placeholder="Bore measured 20.06 mm, tolerance 20.00 ± 0.02" />
       </Field>
     </FormDialog>
   )
@@ -68,6 +69,7 @@ export function TasksTable({
   tasks,
   isLoading,
   error,
+  onRetry,
   mode = "manage",
   hideDrawing,
   hideAssignee,
@@ -77,11 +79,12 @@ export function TasksTable({
   tasks: Task[] | undefined
   isLoading?: boolean
   error?: Error | null
+  onRetry?: () => void
   mode?: Mode
   hideDrawing?: boolean
   hideAssignee?: boolean
   toolbar?: ReactNode
-  empty?: ReactNode
+  empty?: EmptySpec | string
 }) {
   const setStatus = useSetTaskStatus()
   const qa = useTaskQA()
@@ -93,47 +96,51 @@ export function TasksTable({
     {
       header: "Task",
       cell: (t) => (
-        <div className="min-w-[160px]">
-          <div className="font-medium text-gray-800 dark:text-white">{t.task_type_name}</div>
-          <div className="text-xs text-gray-500 dark:text-gray-400">{t.task_id}</div>
-          {t.details && <div className="mt-1 max-w-[260px] truncate text-xs text-gray-500" title={t.details}>{t.details}</div>}
+        <div className="min-w-[150px]">
+          <div className="font-medium">{t.task_type_name}</div>
+          <div className="text-sm text-ink-3 tnum">{t.task_id}</div>
+          {t.details && (
+            <div className="mt-0.5 max-w-[260px] truncate text-sm text-ink-3" title={t.details}>
+              {t.details}
+            </div>
+          )}
         </div>
       ),
     },
   ]
   if (!hideDrawing)
     columns.push({
-      header: "Drawing / Order",
+      header: "Drawing",
       cell: (t) => (
-        <div>
-          <div className="text-gray-800 dark:text-gray-200">{t.drawing_name}</div>
-          <div className="text-xs text-gray-500">
+        <div className="min-w-0">
+          <div className="truncate">{t.drawing_name}</div>
+          <div className="text-sm text-ink-3 tnum">
             {t.drawing_id} ·{" "}
-            <Link to={`/purchase/${t.po_id}`} className="text-blue-600 hover:underline dark:text-blue-400">
+            <Link to={`/purchase/${t.po_id}`} className="hover:text-foreground hover:underline">
               {t.po_id}
-            </Link>{" "}
-            · {t.company_name}
+            </Link>
           </div>
         </div>
       ),
     })
   if (!hideAssignee)
     columns.push({
-      header: "Assigned To",
+      header: "Assigned to",
       cell: (t) => (
-        <div>
-          <div>{t.user_full_name ?? t.username}</div>
-          <div className="text-xs text-gray-500">{t.user_id}</div>
-        </div>
+        <Link to={`/worker?user=${t.user_id}`} className="whitespace-nowrap hover:underline">
+          {t.user_full_name ?? t.username}
+        </Link>
       ),
     })
   columns.push(
     {
       header: "Due",
       cell: (t) => (
-        <div>
-          <div className={cn(t.is_overdue && "text-red-600 dark:text-red-400 font-medium")}>{fmtDate(t.due_date)}</div>
-          <div className="text-xs text-gray-500">{t.status ? `Done ${fmtDate(t.completed_at)}` : dueLabel(t.due_date)}</div>
+        <div className="whitespace-nowrap">
+          <div>{fmtDate(t.due_date)}</div>
+          <div className={cn("text-sm", t.is_overdue ? "font-medium text-danger" : "text-ink-3")}>
+            {t.status ? `Done ${fmtDate(t.completed_at)}` : dueLabel(t.due_date)}
+          </div>
         </div>
       ),
     },
@@ -141,15 +148,15 @@ export function TasksTable({
       header: "Materials",
       cell: (t) =>
         t.materials.length ? (
-          <div className="text-xs">
+          <div className="text-sm text-ink-2">
             {t.materials.map((m) => (
-              <div key={m.material_id}>
-                {m.material_name}: {fmtNumber(m.quantity_used)} {m.unit}
+              <div key={m.material_id} className="whitespace-nowrap">
+                {m.material_name} <span className="text-ink-3 tnum">{fmtNumber(m.quantity_used)} {m.unit}</span>
               </div>
             ))}
           </div>
         ) : (
-          <span className="text-xs text-gray-400">—</span>
+          <Nil />
         ),
     },
     { header: "Status", cell: (t) => <TaskStatusPill status={t.status} qa={t.qa_status} overdue={t.is_overdue} /> },
@@ -162,15 +169,15 @@ export function TasksTable({
       cell: (t) =>
         t.status ? (
           t.qa_status ? (
-            <span className="text-xs text-gray-500">Approved</span>
+            <span className="text-sm text-ink-3">Approved</span>
           ) : (
-            <Button size="sm" variant="outline" onClick={() => setStatus.mutate({ id: t.task_id, status: false })}>
-              <RotateCcw className="mr-1 h-4 w-4" /> Reopen
+            <Button size="sm" variant="ghost" onClick={() => setStatus.mutate({ id: t.task_id, status: false })}>
+              <RotateCcw /> Reopen
             </Button>
           )
         ) : (
-          <Button size="sm" className="bg-blue-500 hover:bg-blue-600 text-white" onClick={() => setStatus.mutate({ id: t.task_id, status: true })}>
-            <CheckCircle className="mr-1 h-4 w-4" /> Mark complete
+          <Button size="sm" variant="outline" onClick={() => setStatus.mutate({ id: t.task_id, status: true })}>
+            <Check /> Mark done
           </Button>
         ),
     })
@@ -180,11 +187,11 @@ export function TasksTable({
       className: "text-right",
       cell: (t) => (
         <div className="flex justify-end gap-2">
-          <Button size="sm" className="bg-green-500 hover:bg-green-600 text-white" onClick={() => qa.mutate({ id: t.task_id, passed: true })}>
-            <ShieldCheck className="mr-1 h-4 w-4" /> Pass
+          <Button size="sm" variant="outline" onClick={() => qa.mutate({ id: t.task_id, passed: true })}>
+            <ShieldCheck /> Pass
           </Button>
-          <Button size="sm" variant="outline" className="text-red-600 border-red-200 hover:bg-red-50 dark:border-red-900 dark:hover:bg-red-950" onClick={() => setRejecting(t)}>
-            <ShieldX className="mr-1 h-4 w-4" /> Reject
+          <Button size="sm" variant="destructive" onClick={() => setRejecting(t)}>
+            <ShieldX /> Reject
           </Button>
         </div>
       ),
@@ -192,39 +199,38 @@ export function TasksTable({
   else
     columns.push({
       header: <span className="sr-only">Actions</span>,
-      className: "text-right",
+      className: "w-10",
       cell: (t) => (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon">
-              <MoreHorizontal className="h-4 w-4" />
-              <span className="sr-only">Open menu</span>
+            <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${t.task_id}`}>
+              <MoreHorizontal />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-[190px]">
-            <DropdownMenuLabel>{t.task_id}</DropdownMenuLabel>
+          <DropdownMenuContent align="end" className="w-48">
+            <DropdownMenuLabel className="text-sm font-medium text-ink-3 tnum">{t.task_id}</DropdownMenuLabel>
             <DropdownMenuItem onClick={() => setStatus.mutate({ id: t.task_id, status: !t.status })}>
-              {t.status ? <RotateCcw className="mr-2 h-4 w-4 text-amber-500" /> : <CheckCircle className="mr-2 h-4 w-4 text-green-500" />}
-              {t.status ? "Reopen task" : "Mark complete"}
+              {t.status ? <RotateCcw /> : <Check />}
+              {t.status ? "Reopen task" : "Mark done"}
             </DropdownMenuItem>
             {t.status && !t.qa_status && (
               <>
                 <DropdownMenuItem onClick={() => qa.mutate({ id: t.task_id, passed: true })}>
-                  <ShieldCheck className="mr-2 h-4 w-4 text-green-500" /> Pass QA
+                  <ShieldCheck /> Pass inspection
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setRejecting(t)}>
-                  <ShieldX className="mr-2 h-4 w-4 text-red-500" /> Reject QA
+                  <ShieldX /> Reject inspection
                 </DropdownMenuItem>
               </>
             )}
             <DropdownMenuSeparator />
             <DropdownMenuItem
-              className="text-red-600 dark:text-red-400"
+              className="text-danger focus:text-danger"
               onClick={async () => {
                 if (
                   await confirm({
                     title: `Delete ${t.task_id}?`,
-                    description: t.materials.length ? "Materials issued to this task will be returned to inventory." : undefined,
+                    description: t.materials.length ? "Materials issued to this task go back into stock." : "This cannot be undone.",
                     confirmLabel: "Delete task",
                     destructive: true,
                   })
@@ -232,7 +238,7 @@ export function TasksTable({
                   del.mutate(t.task_id)
               }}
             >
-              <Trash2 className="mr-2 h-4 w-4" /> Delete task
+              <Trash2 /> Delete task
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -247,8 +253,9 @@ export function TasksTable({
         rowKey={(t) => t.task_id}
         isLoading={isLoading}
         error={error}
+        onRetry={onRetry}
         searchText={(t) => `${t.task_id} ${t.task_type_name} ${t.drawing_name} ${t.drawing_id} ${t.po_id} ${t.company_name} ${t.user_full_name ?? ""} ${t.username}`}
-        searchPlaceholder="Search tasks…"
+        searchPlaceholder="Filter tasks"
         toolbar={toolbar}
         empty={empty ?? "No tasks"}
       />

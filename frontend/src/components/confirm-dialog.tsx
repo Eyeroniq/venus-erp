@@ -49,7 +49,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
           <AlertDialogFooter>
             <AlertDialogCancel onClick={() => close(false)}>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              className={opts?.destructive ? buttonVariants({ variant: "destructive" }) : undefined}
+              className={opts?.destructive ? buttonVariants({ variant: "destructive-solid" }) : undefined}
               onClick={() => close(true)}
             >
               {opts?.confirmLabel ?? "Confirm"}

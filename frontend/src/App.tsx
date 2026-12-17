@@ -1,7 +1,8 @@
+import { useEffect } from "react"
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom"
 import { Loader2 } from "lucide-react"
-import { Sidebar } from "@/components/sidebar"
-import { SidebarProvider } from "@/components/sidebar-provider"
+import { ErrorBoundary } from "@/components/error-boundary"
+import { AppShell } from "@/components/app-shell"
 import { useAuth } from "@/lib/auth"
 import LoginPage from "@/pages/login"
 import DashboardPage from "@/pages/dashboard"
@@ -21,6 +22,10 @@ import { ComingSoonPage, NotFoundPage } from "@/pages/placeholder"
 function RequireAuth() {
   const { user, isLoading } = useAuth()
   const location = useLocation()
+  // a new page starts at the top (tab changes only touch the query string)
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [location.pathname])
   if (isLoading)
     return (
       <div className="flex min-h-screen items-center justify-center text-muted-foreground">
@@ -29,14 +34,11 @@ function RequireAuth() {
     )
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />
   return (
-    <SidebarProvider>
-      <div className="flex min-h-screen">
-        <Sidebar />
-        <main className="flex-1 flex flex-col min-h-screen min-w-0">
-          <Outlet />
-        </main>
-      </div>
-    </SidebarProvider>
+    <AppShell>
+      <ErrorBoundary resetKey={location.pathname}>
+        <Outlet />
+      </ErrorBoundary>
+    </AppShell>
   )
 }
 

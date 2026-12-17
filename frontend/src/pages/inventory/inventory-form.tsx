@@ -74,15 +74,15 @@ export function useInventoryForm(initial?: InventoryItem | null) {
 export function InventoryFields({ form, setForm, hideQty }: { form: InventoryFormState; setForm: (f: InventoryFormState) => void; hideQty?: boolean }) {
   const set = <K extends keyof InventoryFormState>(k: K, v: InventoryFormState[K]) => setForm({ ...form, [k]: v })
   return (
-    <div className="space-y-6">
-      <Field label="Item name *" htmlFor="item-name">
-        <Input id="item-name" placeholder="e.g. EN8 Steel Round Bar 40mm" value={form.material_name} onChange={(e) => set("material_name", e.target.value)} required />
+    <div className="space-y-4">
+      <Field label="Item name" required htmlFor="item-name">
+        <Input id="item-name" name="material_name" autoComplete="off" placeholder="EN8 steel round bar 40 mm" value={form.material_name} onChange={(e) => set("material_name", e.target.value)} required />
       </Field>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <Field label="Category *">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Field label="Category" required>
           <Select value={form.category} onValueChange={(v) => set("category", v as InventoryCategory)}>
             <SelectTrigger>
-              <SelectValue placeholder="Select category" />
+              <SelectValue placeholder="Choose a category" />
             </SelectTrigger>
             <SelectContent>
               {Object.entries(CATEGORY_LABELS).map(([id, name]) => (
@@ -93,10 +93,10 @@ export function InventoryFields({ form, setForm, hideQty }: { form: InventoryFor
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Unit of measure *">
+        <Field label="Unit of measure" required>
           <Select value={form.unit} onValueChange={(v) => set("unit", v)}>
             <SelectTrigger>
-              <SelectValue placeholder="Select unit" />
+              <SelectValue placeholder="Choose a unit" />
             </SelectTrigger>
             <SelectContent>
               {UNITS.map((u) => (
@@ -108,23 +108,23 @@ export function InventoryFields({ form, setForm, hideQty }: { form: InventoryFor
           </Select>
         </Field>
       </div>
-      <div className={`grid grid-cols-1 gap-6 ${hideQty ? "md:grid-cols-2" : "md:grid-cols-3"}`}>
+      <div className={`grid grid-cols-1 gap-4 ${hideQty ? "sm:grid-cols-2" : "sm:grid-cols-3"}`}>
         {!hideQty && (
           <Field label="Quantity in stock" htmlFor="qty">
-            <Input id="qty" type="number" min="0" step="0.01" value={form.material_qty} onChange={(e) => set("material_qty", e.target.value)} />
+            <Input id="qty" type="number" inputMode="decimal" min="0" step="0.01" value={form.material_qty} onChange={(e) => set("material_qty", e.target.value)} />
           </Field>
         )}
-        <Field label="Reorder level" htmlFor="reorder" hint="Flag as low stock at or below this.">
-          <Input id="reorder" type="number" min="0" step="0.01" value={form.reorder_level} onChange={(e) => set("reorder_level", e.target.value)} />
+        <Field label="Reorder level" htmlFor="reorder" hint="Flagged as low stock at or below this.">
+          <Input id="reorder" type="number" inputMode="decimal" min="0" step="0.01" value={form.reorder_level} onChange={(e) => set("reorder_level", e.target.value)} />
         </Field>
         <Field label="Unit cost (₹)" htmlFor="unit-cost">
-          <Input id="unit-cost" type="number" min="0" step="0.01" value={form.unit_price} onChange={(e) => set("unit_price", e.target.value)} placeholder="0.00" />
+          <Input id="unit-cost" type="number" min="0" step="0.01" value={form.unit_price} onChange={(e) => set("unit_price", e.target.value)} inputMode="decimal" placeholder="92.50" />
         </Field>
       </div>
       <Field label="Storage location">
         <Select value={form.location} onValueChange={(v) => set("location", v)}>
           <SelectTrigger>
-            <SelectValue placeholder="Select location" />
+            <SelectValue placeholder="Choose a store" />
           </SelectTrigger>
           <SelectContent>
             {[...new Set([...LOCATIONS, ...(form.location ? [form.location] : [])])].map((l) => (

@@ -38,6 +38,7 @@ export function FormDialog({
   busy,
   children,
   wide,
+  destructive,
 }: {
   open: boolean
   onOpenChange: (o: boolean) => void
@@ -48,6 +49,7 @@ export function FormDialog({
   busy?: boolean
   children: ReactNode
   wide?: boolean
+  destructive?: boolean
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -68,8 +70,8 @@ export function FormDialog({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={busy} className="btn-primary-gradient">
-              {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            <Button type="submit" disabled={busy} variant={destructive ? "destructive-solid" : "default"}>
+              {busy && <Loader2 className="animate-spin" />}
               {submitLabel}
             </Button>
           </DialogFooter>
@@ -86,8 +88,8 @@ export function TaskTypePicker({ value, onChange }: { value: number[]; onChange:
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button type="button" variant="outline" className="w-full justify-between font-normal">
-          <span className="truncate text-left">{names.length ? names.join(", ") : <span className="text-muted-foreground">Select operations</span>}</span>
+        <Button type="button" variant="outline" className="w-full justify-between px-3 font-normal">
+          <span className="truncate text-left">{names.length ? names.join(", ") : <span className="text-ink-3">Choose operations</span>}</span>
           <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
@@ -97,15 +99,15 @@ export function TaskTypePicker({ value, onChange }: { value: number[]; onChange:
             {types.map((t) => {
               const checked = value.includes(t.task_type_id)
               return (
-                <label key={t.task_type_id} className="flex cursor-pointer items-start gap-2 rounded-md p-2 hover:bg-accent">
+                <label key={t.task_type_id} className="flex cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 hover:bg-paper-3">
                   <Checkbox
                     checked={checked}
                     onCheckedChange={(c) => onChange(c ? [...value, t.task_type_id] : value.filter((v) => v !== t.task_type_id))}
                     className="mt-0.5"
                   />
                   <span>
-                    <span className="block text-sm font-medium">{t.task_type_name}</span>
-                    {t.task_type_details && <span className="block text-xs text-muted-foreground">{t.task_type_details}</span>}
+                    <span className="block text-base font-medium">{t.task_type_name}</span>
+                    {t.task_type_details && <span className="block text-sm text-ink-3">{t.task_type_details}</span>}
                   </span>
                 </label>
               )
@@ -152,7 +154,7 @@ export function CompanyDialog({ open, onOpenChange, company }: { open: boolean; 
       submitLabel={company ? "Save changes" : "Add company"}
       busy={create.isPending || update.isPending}
     >
-      <Field label="Company name *" htmlFor="c-name">
+      <Field label="Company name" required htmlFor="c-name">
         <Input id="c-name" value={form.company_name} onChange={set("company_name")} required />
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -166,7 +168,7 @@ export function CompanyDialog({ open, onOpenChange, company }: { open: boolean; 
       <Field label="Email" htmlFor="c-email">
         <Input id="c-email" type="email" value={form.email} onChange={set("email")} />
       </Field>
-      <label className="flex items-center gap-3 text-sm">
+      <label className="flex items-center gap-3 text-base">
         <Switch checked={form.is_active} onCheckedChange={(v) => setForm({ ...form, is_active: v })} /> Active
       </label>
     </FormDialog>
@@ -210,7 +212,7 @@ export function DrawingDialog({
       submitLabel={drawing ? "Save changes" : "Add drawing"}
       busy={create.isPending || update.isPending}
     >
-      <Field label="Drawing / part name *" htmlFor="d-name">
+      <Field label="Drawing or part name" required htmlFor="d-name">
         <Input id="d-name" value={name} onChange={(e) => setName(e.target.value)} required />
       </Field>
       <Field label="Operations required" hint="The machining steps this part goes through.">
@@ -294,7 +296,7 @@ export function TaskDialog({
       wide
     >
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Drawing *">
+        <Field label="Drawing" required>
           <Select value={drawing} onValueChange={setDrawing} disabled={!!drawingId}>
             <SelectTrigger>
               <SelectValue placeholder="Select drawing" />
@@ -308,7 +310,7 @@ export function TaskDialog({
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Operation *">
+        <Field label="Operation" required>
           <Select value={typeId} onValueChange={setTypeId}>
             <SelectTrigger>
               <SelectValue placeholder="Select operation" />
@@ -317,13 +319,13 @@ export function TaskDialog({
               {orderedTypes.map((t) => (
                 <SelectItem key={t.task_type_id} value={String(t.task_type_id)}>
                   {t.task_type_name}
-                  {required.has(t.task_type_id) ? " ★" : ""}
+                  {required.has(t.task_type_id) ? " (on drawing)" : ""}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Assign to *">
+        <Field label="Assign to" required>
           <Select value={userId} onValueChange={setUserId}>
             <SelectTrigger>
               <SelectValue placeholder="Select employee" />
@@ -337,24 +339,22 @@ export function TaskDialog({
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Due date *">
+        <Field label="Due date" required>
           <DatePicker date={due} setDate={setDue} />
         </Field>
       </div>
-      {selectedDrawing && required.size > 0 && (
-        <p className="text-xs text-muted-foreground">★ operation listed on {selectedDrawing.drawing_id}</p>
-      )}
+      
       <Field label="Instructions">
-        <Textarea value={details} onChange={(e) => setDetails(e.target.value)} rows={2} placeholder="Tolerances, fixtures, notes…" />
+        <Textarea value={details} onChange={(e) => setDetails(e.target.value)} rows={2} placeholder="Tolerances, fixtures, setup notes" />
       </Field>
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <span className="text-sm font-medium">Materials issued</span>
-          <Button type="button" size="sm" variant="outline" onClick={() => setMaterials([...materials, { material_id: "", quantity: "1" }])}>
-            <Plus className="mr-1 h-4 w-4" /> Add material
+          <span className="text-sm font-medium text-ink-2">Materials issued from stock</span>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setMaterials([...materials, { material_id: "", quantity: "1" }])}>
+            <Plus /> Add material
           </Button>
         </div>
-        {materials.length === 0 && <p className="text-xs text-muted-foreground">No materials issued for this task.</p>}
+        {materials.length === 0 && <p className="text-sm text-ink-3">None. Add materials if this task consumes stock.</p>}
         {materials.map((m, i) => {
           const item = inventory.find((x) => x.material_id === m.material_id)
           return (
@@ -382,9 +382,9 @@ export function TaskDialog({
                 value={m.quantity}
                 onChange={(e) => setMaterials(materials.map((x, j) => (j === i ? { ...x, quantity: e.target.value } : x)))}
               />
-              <span className="w-10 text-xs text-muted-foreground">{item?.unit}</span>
+              <span className="w-10 text-sm text-ink-3">{item?.unit}</span>
               <Button type="button" variant="ghost" size="icon" onClick={() => setMaterials(materials.filter((_, j) => j !== i))}>
-                <Trash2 className="h-4 w-4 text-destructive" />
+                <Trash2 />
               </Button>
             </div>
           )
@@ -426,8 +426,8 @@ export function IssueDialog({ open, onOpenChange }: { open: boolean; onOpenChang
       submitLabel="Report issue"
       busy={create.isPending}
     >
-      <Field label="Title *" htmlFor="q-title">
-        <Input id="q-title" value={title} onChange={(e) => setTitle(e.target.value)} required placeholder="e.g. Bore diameter oversize" />
+      <Field label="Title" required htmlFor="q-title">
+        <Input id="q-title" value={title} onChange={(e) => setTitle(e.target.value)} required placeholder="Bore diameter oversize" />
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Severity">
@@ -461,7 +461,7 @@ export function IssueDialog({ open, onOpenChange }: { open: boolean; onOpenChang
         </Field>
       </div>
       <Field label="Description">
-        <Textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} placeholder="Measurements, batch, root cause…" />
+        <Textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} placeholder="Measured values, batch, suspected cause" />
       </Field>
     </FormDialog>
   )

@@ -1,38 +1,16 @@
 import { Link } from "react-router-dom"
 import { format, parseISO } from "date-fns"
-import { CalendarDays, IndianRupee, LineChart as LineChartIcon, Package, ShoppingCart, Users } from "lucide-react"
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
+import { ArrowRight, Download, Plus } from "lucide-react"
+import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 import { Button } from "@/components/ui/button"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Empty, ErrorState, Loading, Page, PageHeader, Pill, SectionCard, StatCard, StatGrid, issueStatusTone, severityTone } from "@/components/common"
+import { Empty, ErrorState, Loading, Metric, Metrics, Page, PageHeader, Pill, Progress, Section, severityTone, type Tone } from "@/components/common"
+import { DataTable } from "@/components/data-table"
 import { api } from "@/lib/api"
-import { fmtCompact, fmtDate, fmtMoney, fmtNumber } from "@/lib/format"
-import { useOverview, useProductionStats } from "@/lib/queries"
+import { tooltipProps, useChartColors } from "@/lib/chart"
+import { daysUntil, dueLabel, fmtDate, fmtMoney, fmtNumber } from "@/lib/format"
+import { useOverview, useProductionStats, usePurchaseOrders, useQualityStats } from "@/lib/queries"
 import type { PurchaseOrder } from "@/lib/types"
 import { cn } from "@/lib/utils"
-
-function urgency(days: number) {
-  if (days < 0) return { label: "Overdue", color: "red" }
-  if (days <= 3) return { label: "High", color: "red" }
-  if (days <= 7) return { label: "Medium", color: "amber" }
-  return { label: "Low", color: "green" }
-}
-const URGENCY_CLASSES: Record<string, { bg: string; text: string }> = {
-  red: { bg: "bg-red-100 dark:bg-red-900/30", text: "text-red-600 dark:text-red-400" },
-  amber: { bg: "bg-amber-100 dark:bg-amber-900/30", text: "text-amber-600 dark:text-amber-400" },
-  green: { bg: "bg-green-100 dark:bg-green-900/30", text: "text-green-600 dark:text-green-400" },
-}
-
-const tooltipStyle = {
-  contentStyle: {
-    background: "hsl(var(--popover))",
-    border: "1px solid hsl(var(--border))",
-    borderRadius: 8,
-    color: "hsl(var(--popover-foreground))",
-  },
-  labelStyle: { color: "hsl(var(--popover-foreground))", fontWeight: 600 },
-  cursor: { fill: "hsl(var(--muted))", opacity: 0.4 },
-}
 
 async function downloadOrdersCsv() {
   const orders = await api.get<PurchaseOrder[]>("/api/purchase-orders")
@@ -50,261 +28,275 @@ async function downloadOrdersCsv() {
   URL.revokeObjectURL(a.href)
 }
 
+interface Attention {
+  key: string
+  tone: Tone
+  label: string
+  title: string
+  detail: string
+  to: string
+}
+
 export default function DashboardPage() {
-  const { data, isLoading, error } = useOverview()
+  const overview = useOverview()
+  const open = usePurchaseOrders(false)
   const production = useProductionStats()
+  const quality = useQualityStats()
+  const colors = useChartColors()
+  const o = overview.data
+  const openValue = o ? o.total_order_value - o.completed_order_value : 0
+  const pipeline = open.data ? [...open.data].sort((a, b) => a.deadline_date.localeCompare(b.deadline_date)) : undefined
+
+  const attention: Attention[] = o
+    ? [
+        ...o.upcoming_deadlines
+          .filter((d) => d.days_left <= 3)
+          .map((d) => ({
+            key: d.po_id,
+            tone: (d.days_left < 0 ? "danger" : "warning") as Tone,
+            label: d.days_left < 0 ? "Overdue" : "Due soon",
+            title: `${d.po_id} for ${d.company_name}`,
+            detail: dueLabel(d.deadline_date),
+            to: `/purchase/${d.po_id}`,
+          })),
+        ...o.quality_alerts
+          .filter((q) => q.severity === "Critical" || q.severity === "High")
+          .map((q) => ({
+            key: q.issue_id,
+            tone: severityTone(q.severity),
+            label: q.severity,
+            title: q.title,
+            detail: `${q.issue_id}${q.drawing_name ? `, ${q.drawing_name}` : ""} · ${q.status}`,
+            to: "/quality",
+          })),
+        ...o.inventory_alerts.map((i) => ({
+          key: i.material_id,
+          tone: (i.material_qty <= 0 ? "danger" : "warning") as Tone,
+          label: i.material_qty <= 0 ? "Out of stock" : "Low stock",
+          title: i.material_name,
+          detail: `${fmtNumber(i.material_qty)} ${i.unit} left, reorder at ${fmtNumber(i.reorder_level)}`,
+          to: `/inventory?tab=alerts`,
+        })),
+      ]
+    : []
 
   return (
     <Page>
       <PageHeader
         title="Dashboard"
+        description={`${format(new Date(), "EEEE, d MMMM yyyy")}. Live figures from orders, the shop floor and stores.`}
         actions={
-          <Button className="btn-primary-gradient" onClick={downloadOrdersCsv}>
-            <LineChartIcon className="mr-2 h-4 w-4" />
-            Download Report
-          </Button>
+          <>
+            <Button variant="outline" onClick={downloadOrdersCsv}>
+              <Download /> Export orders
+            </Button>
+            <Button asChild>
+              <Link to="/purchase/create">
+                <Plus /> New purchase order
+              </Link>
+            </Button>
+          </>
         }
       />
 
-      <Tabs defaultValue="overview" className="space-y-6">
-        <TabsList className="tabs-enhanced">
-          <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="analytics">Analytics</TabsTrigger>
-        </TabsList>
+      {overview.error && <ErrorState error={overview.error} onRetry={() => overview.refetch()} />}
 
-        <TabsContent value="overview" className="space-y-6">
-          {error && <ErrorState error={error} />}
-          <StatGrid>
-            <StatCard
-              color="blue"
-              icon={IndianRupee}
-              title="Total Order Value"
-              loading={isLoading}
-              value={data && fmtMoney(data.total_order_value)}
-              hint={data && `${fmtMoney(data.order_value_this_month)} booked this month`}
-            />
-            <StatCard
-              color="purple"
-              icon={Package}
-              title="Inventory Items"
-              loading={isLoading}
-              value={data && fmtNumber(data.inventory_items)}
-              hint={data && `${data.low_stock_count} need reordering · stock worth ${fmtCompact(data.stock_value)}`}
-            />
-            <StatCard
-              color="amber"
-              icon={ShoppingCart}
-              title="Active Orders"
-              loading={isLoading}
-              value={data?.active_orders}
-              hint={data && (data.overdue_orders ? `${data.overdue_orders} past deadline` : "None past deadline")}
-            />
-            <StatCard
-              color="green"
-              icon={Users}
-              title="Active Employees"
-              loading={isLoading}
-              value={data?.active_employees}
-              hint={data && `${data.total_employees} accounts in total`}
-            />
-          </StatGrid>
+      <Metrics className="lg:grid-cols-5">
+        <Metric
+          label="Open order value"
+          loading={overview.isLoading}
+          value={fmtMoney(openValue)}
+          context={o && `${o.active_orders} open orders · ${fmtMoney(o.completed_order_value)} delivered`}
+          to="/purchase?tab=open"
+        />
+        <Metric
+          label="Overdue orders"
+          loading={overview.isLoading}
+          value={o?.overdue_orders}
+          context={o && (o.overdue_orders ? "Past their deadline" : "None past deadline")}
+          tone={o?.overdue_orders ? "danger" : undefined}
+          to="/purchase?tab=open"
+        />
+        <Metric
+          label="Tasks in production"
+          loading={production.isLoading}
+          value={production.data?.open_tasks}
+          context={production.data && (production.data.overdue_tasks ? `${production.data.overdue_tasks} overdue` : "All on schedule")}
+          tone={production.data?.overdue_tasks ? "danger" : undefined}
+          to="/production?tab=tasks"
+        />
+        <Metric
+          label="Awaiting inspection"
+          loading={quality.isLoading}
+          value={quality.data?.awaiting_inspection}
+          context={quality.data && (quality.data.pass_rate != null ? `${quality.data.pass_rate}% pass rate` : "No inspections yet")}
+          to="/quality?tab=inspections"
+        />
+        <Metric
+          label="Items to reorder"
+          loading={overview.isLoading}
+          value={o?.low_stock_count}
+          context={o && `of ${o.inventory_items} tracked items`}
+          tone={o?.low_stock_count ? "warning" : undefined}
+          to="/inventory?tab=alerts"
+        />
+      </Metrics>
 
-          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-7">
-            <SectionCard className="lg:col-span-4" title="Production Overview" description="Tasks created and completed over the last 14 days.">
-              {isLoading ? (
-                <Loading />
-              ) : (
-                <div className="h-[300px] w-full">
-                  <ResponsiveContainer>
-                    <AreaChart data={data?.production_trend ?? []} margin={{ left: -20, right: 8, top: 8 }}>
-                      <defs>
-                        <linearGradient id="gDone" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#22c55e" stopOpacity={0.35} />
-                          <stop offset="95%" stopColor="#22c55e" stopOpacity={0} />
-                        </linearGradient>
-                        <linearGradient id="gNew" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3} />
-                          <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" className="stroke-gray-200 dark:stroke-gray-700" />
-                      <XAxis dataKey="date" tickFormatter={(d) => format(parseISO(d), "dd MMM")} tick={{ fontSize: 12 }} />
-                      <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
-                      <Tooltip {...tooltipStyle} cursor={{ stroke: "hsl(var(--border))" }} labelFormatter={(d) => fmtDate(String(d))} />
-                      <Legend />
-                      <Area type="monotone" dataKey="created" name="Tasks created" stroke="#3b82f6" fill="url(#gNew)" strokeWidth={2} />
-                      <Area type="monotone" dataKey="completed" name="Tasks completed" stroke="#22c55e" fill="url(#gDone)" strokeWidth={2} />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                </div>
-              )}
-            </SectionCard>
-
-            <SectionCard className="lg:col-span-3" title="Upcoming Deadlines" description="Open orders due in the next 14 days.">
-              {isLoading ? (
-                <Loading />
-              ) : !data?.upcoming_deadlines.length ? (
-                <Empty>No open orders due in the next two weeks</Empty>
-              ) : (
-                <div className="space-y-2">
-                  {data.upcoming_deadlines.map((d) => {
-                    const u = urgency(d.days_left)
-                    const c = URGENCY_CLASSES[u.color]
-                    return (
-                      <Link
-                        key={d.po_id}
-                        to={`/purchase/${d.po_id}`}
-                        className="flex items-center p-3 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
-                      >
-                        <div className={cn("mr-4 flex h-10 w-10 shrink-0 items-center justify-center rounded-full", c.bg)}>
-                          <CalendarDays className={cn("h-5 w-5", c.text)} />
-                        </div>
-                        <div className="min-w-0 space-y-1">
-                          <p className="truncate text-sm font-medium leading-none text-gray-800 dark:text-white">
-                            {d.po_id} – {d.company_name}
-                          </p>
-                          <p className="text-sm text-gray-500 dark:text-gray-400">
-                            {d.days_left < 0 ? `${-d.days_left} day${d.days_left === -1 ? "" : "s"} overdue` : d.days_left === 0 ? "Due today" : `Due in ${d.days_left} day${d.days_left === 1 ? "" : "s"}`}
-                          </p>
-                        </div>
-                        <div className={cn("ml-auto pl-2 font-medium", c.text)}>{u.label}</div>
-                      </Link>
-                    )
-                  })}
-                </div>
-              )}
-            </SectionCard>
-          </div>
-
-          <div className="grid gap-6 grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
-            <SectionCard title="Recent Purchase Orders" description="Latest customer orders received.">
-              {isLoading ? (
-                <Loading />
-              ) : !data?.recent_orders.length ? (
-                <Empty>No orders yet</Empty>
-              ) : (
-                <div className="space-y-2">
-                  {data.recent_orders.map((o) => (
-                    <div key={o.po_id} className="flex items-center justify-between gap-2 p-3 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-gray-800 dark:text-white">{o.po_id}</p>
-                        <p className="truncate text-xs text-gray-500 dark:text-gray-400">{o.company_name}</p>
-                      </div>
-                      <div className="text-sm font-medium text-gray-800 dark:text-white">{fmtMoney(o.price)}</div>
-                      <Button variant="ghost" size="sm" asChild className="text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/20">
-                        <Link to={`/purchase/${o.po_id}`}>View</Link>
-                      </Button>
+      <div className="grid gap-10 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <Section
+          title="Order pipeline"
+          description="Open orders, earliest deadline first."
+          actions={
+            <Button variant="ghost" size="sm" asChild>
+              <Link to="/purchase">
+                All orders <ArrowRight />
+              </Link>
+            </Button>
+          }
+        >
+          <DataTable
+            rows={pipeline}
+            isLoading={open.isLoading}
+            error={open.error}
+            onRetry={() => open.refetch()}
+            rowKey={(p) => p.po_id}
+            pageSize={8}
+            empty={{
+              title: "No open orders",
+              description: "New customer orders appear here with their deadline and progress.",
+              action: (
+                <Button size="sm" asChild>
+                  <Link to="/purchase/create">New purchase order</Link>
+                </Button>
+              ),
+            }}
+            columns={[
+              {
+                header: "Order",
+                cell: (p) => (
+                  <Link to={`/purchase/${p.po_id}`} className="group block min-w-0">
+                    <span className="whitespace-nowrap font-medium tnum group-hover:underline">{p.po_id}</span>
+                    <span className="block truncate text-sm text-ink-3">{p.company_name}</span>
+                  </Link>
+                ),
+              },
+              {
+                header: "Deadline",
+                cell: (p) => {
+                  const late = daysUntil(p.deadline_date) < 0
+                  return (
+                    <div className="whitespace-nowrap">
+                      <div>{fmtDate(p.deadline_date)}</div>
+                      <div className={cn("text-sm", late ? "font-medium text-danger" : "text-ink-3")}>{dueLabel(p.deadline_date)}</div>
                     </div>
-                  ))}
-                </div>
-              )}
-            </SectionCard>
+                  )
+                },
+              },
+              { header: "Tasks", cell: (p) => <Progress done={p.task_done} total={p.task_total} percent={p.progress} /> },
+              {
+                header: "Dispatched",
+                cell: (p) => (
+                  <span className="text-ink-2 tnum">
+                    {p.dispatched_count} of {p.drawing_count}
+                  </span>
+                ),
+              },
+              { header: "Value", numeric: true, cell: (p) => <span className="font-medium tnum">{fmtMoney(p.price)}</span> },
+            ]}
+          />
+        </Section>
 
-            <SectionCard title="Quality Alerts" description="Unresolved issues, most severe first.">
-              {isLoading ? (
-                <Loading />
-              ) : !data?.quality_alerts.length ? (
-                <Empty>No open quality issues</Empty>
-              ) : (
-                <div className="space-y-2">
-                  {data.quality_alerts.map((q) => (
-                    <div key={q.issue_id} className="flex items-center justify-between gap-2 p-3 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-gray-800 dark:text-white" title={q.title}>
-                          {q.title}
-                        </p>
-                        <p className="truncate text-xs text-gray-500 dark:text-gray-400">
-                          {q.issue_id}
-                          {q.drawing_name && ` · ${q.drawing_name}`}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 flex-col items-end gap-1">
-                        <Pill tone={severityTone(q.severity)}>{q.severity}</Pill>
-                        <Pill tone={issueStatusTone(q.status)}>{q.status}</Pill>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </SectionCard>
+        <Section title="Needs attention" description="Deadlines within 3 days, serious quality issues and low stock.">
+          {overview.isLoading ? (
+            <Loading rows={4} />
+          ) : attention.length === 0 ? (
+            <Empty compact title="Nothing needs attention" description="No order is due within 3 days, no serious issue is open and stock is above reorder levels." />
+          ) : (
+            <ul className="divide-y divide-rule border-y border-rule">
+              {attention.map((a) => (
+                <li key={a.key}>
+                  <Link to={a.to} className="flex items-start gap-3 py-3 transition-colors duration-micro hover:bg-paper-2 sm:px-1">
+                    <Pill tone={a.tone} className="mt-px w-[6.75rem] justify-start">
+                      {a.label}
+                    </Pill>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-base font-medium">{a.title}</span>
+                      <span className="block truncate text-sm text-ink-3">{a.detail}</span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
+      </div>
 
-            <SectionCard title="Inventory Alerts" description="Items at or below their reorder level.">
-              {isLoading ? (
-                <Loading />
-              ) : !data?.inventory_alerts.length ? (
-                <Empty>All items are above reorder level</Empty>
-              ) : (
-                <div className="space-y-2">
-                  {data.inventory_alerts.map((i) => (
-                    <div key={i.material_id} className="flex items-center justify-between gap-2 p-3 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-gray-800 dark:text-white">{i.material_id}</p>
-                        <p className="truncate text-xs text-gray-500 dark:text-gray-400">{i.material_name}</p>
-                      </div>
-                      <div className={cn("whitespace-nowrap text-sm font-medium", i.material_qty <= 0 ? "text-red-600 dark:text-red-400" : "text-gray-800 dark:text-white")}>
-                        {fmtNumber(i.material_qty)} {i.unit} left
-                      </div>
-                      <Button variant="ghost" size="sm" asChild className="text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/20">
-                        <Link to="/inventory?tab=alerts">Reorder</Link>
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </SectionCard>
-          </div>
-        </TabsContent>
+      <div className="grid gap-10 lg:grid-cols-2">
+        <Section title="Throughput" description="Tasks completed per day over the last 14 days, against tasks created.">
+          {overview.isLoading ? (
+            <Loading rows={5} />
+          ) : (
+            <div className="h-[260px]">
+              <ResponsiveContainer>
+                <LineChart data={o?.production_trend ?? []} margin={{ left: -24, right: 8, top: 8, bottom: 0 }}>
+                  <CartesianGrid vertical={false} stroke={colors.rule} />
+                  <XAxis
+                    dataKey="date"
+                    tickFormatter={(d) => format(parseISO(d), "d MMM")}
+                    tick={{ fontSize: 12, fill: colors.muted }}
+                    axisLine={false}
+                    tickLine={false}
+                    minTickGap={24}
+                  />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: colors.muted }} axisLine={false} tickLine={false} />
+                  <Tooltip {...tooltipProps} cursor={{ stroke: colors.rule }} labelFormatter={(d) => fmtDate(String(d))} />
+                  <Line type="monotone" dataKey="created" name="Created" stroke={colors.muted} strokeDasharray="4 4" strokeWidth={1.5} dot={false} />
+                  <Line type="monotone" dataKey="completed" name="Completed" stroke={colors.signal} strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
+                </LineChart>
+              </ResponsiveContainer>
+              <div className="mt-2 flex gap-5 text-sm text-ink-3">
+                <span className="flex items-center gap-2">
+                  <span className="h-0.5 w-4 rounded bg-signal" /> Completed
+                </span>
+                <span className="flex items-center gap-2">
+                  <span className="w-4 border-t-[1.5px] border-dashed border-ink-3" /> Created
+                </span>
+              </div>
+            </div>
+          )}
+        </Section>
 
-        <TabsContent value="analytics" className="space-y-6">
-          <div className="grid gap-6 lg:grid-cols-2">
-            <SectionCard title="Workload by Work Center" description="Open vs completed tasks per operation type.">
-              {production.isLoading ? (
-                <Loading />
-              ) : !production.data?.tasks_by_type.length ? (
-                <Empty>No tasks yet</Empty>
-              ) : (
-                <div className="h-[340px]">
-                  <ResponsiveContainer>
-                    <BarChart data={production.data.tasks_by_type} layout="vertical" margin={{ left: 40, right: 12 }}>
-                      <CartesianGrid strokeDasharray="3 3" className="stroke-gray-200 dark:stroke-gray-700" />
-                      <XAxis type="number" allowDecimals={false} tick={{ fontSize: 12 }} />
-                      <YAxis type="category" dataKey="task_type_name" width={120} tick={{ fontSize: 12 }} />
-                      <Tooltip {...tooltipStyle} />
-                      <Legend />
-                      <Bar dataKey="open" name="Open" stackId="a" fill="#3b82f6" radius={[0, 0, 0, 0]} />
-                      <Bar dataKey="done" name="Completed" stackId="a" fill="#22c55e" radius={[0, 4, 4, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              )}
-            </SectionCard>
-            <SectionCard title="Order Value" description="Completed vs still-open order value.">
-              {isLoading || !data ? (
-                <Loading />
-              ) : (
-                <div className="h-[340px]">
-                  <ResponsiveContainer>
-                    <BarChart
-                      data={[
-                        { name: "Completed", value: data.completed_order_value },
-                        { name: "Open", value: data.total_order_value - data.completed_order_value },
-                        { name: "This month", value: data.order_value_this_month },
-                      ]}
-                      margin={{ left: 10, right: 12, top: 8 }}
-                    >
-                      <CartesianGrid strokeDasharray="3 3" className="stroke-gray-200 dark:stroke-gray-700" />
-                      <XAxis dataKey="name" tick={{ fontSize: 12 }} />
-                      <YAxis tickFormatter={(v) => fmtCompact(Number(v))} tick={{ fontSize: 12 }} />
-                      <Tooltip {...tooltipStyle} formatter={(v) => fmtMoney(Number(v))} />
-                      <Bar dataKey="value" name="Value" fill="#8b5cf6" radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              )}
-            </SectionCard>
-          </div>
-        </TabsContent>
-      </Tabs>
+        <Section title="Workload by operation" description="Open and completed tasks per work center.">
+          {production.isLoading ? (
+            <Loading rows={5} />
+          ) : !production.data?.tasks_by_type.length ? (
+            <Empty compact title="No tasks yet" description="Assign tasks to drawings to see where the work sits." />
+          ) : (
+            <div>
+              <div style={{ height: Math.max(200, production.data.tasks_by_type.length * 26 + 40) }}>
+              <ResponsiveContainer>
+                <BarChart data={production.data.tasks_by_type} layout="vertical" margin={{ left: 0, right: 8, top: 0, bottom: 0 }} barCategoryGap={6}>
+                  <CartesianGrid horizontal={false} stroke={colors.rule} />
+                  <XAxis type="number" allowDecimals={false} tick={{ fontSize: 12, fill: colors.muted }} axisLine={false} tickLine={false} />
+                  <YAxis type="category" dataKey="task_type_name" width={128} tick={{ fontSize: 12, fill: colors.ink }} axisLine={false} tickLine={false} />
+                  <Tooltip {...tooltipProps} cursor={{ fill: colors.paper3, opacity: 0.5 }} />
+                  <Bar dataKey="open" name="Open" stackId="a" fill={colors.ink} />
+                  <Bar dataKey="done" name="Completed" stackId="a" fill={colors.rule} radius={[0, 3, 3, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+              </div>
+              <div className="mt-2 flex gap-5 text-sm text-ink-3">
+                <span className="flex items-center gap-2">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-ink-2" /> Open
+                </span>
+                <span className="flex items-center gap-2">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-rule" /> Completed
+                </span>
+              </div>
+            </div>
+          )}
+        </Section>
+      </div>
     </Page>
   )
 }
