@@ -1,0 +1,165 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { toast } from "@/hooks/use-toast"
+import { api, qs } from "./api"
+import type {
+  Company,
+  Drawing,
+  InventoryItem,
+  OverviewStats,
+  ProductionStats,
+  PurchaseOrder,
+  PurchaseOrderDetail,
+  QualityIssue,
+  QualityStats,
+  Task,
+  TaskType,
+  User,
+  UserGroup,
+} from "./types"
+
+// ---------- reads ----------
+export const useOverview = () => useQuery({ queryKey: ["stats", "overview"], queryFn: () => api.get<OverviewStats>("/api/stats/overview") })
+export const useProductionStats = () =>
+  useQuery({ queryKey: ["stats", "production"], queryFn: () => api.get<ProductionStats>("/api/stats/production") })
+export const useQualityStats = () =>
+  useQuery({ queryKey: ["stats", "quality"], queryFn: () => api.get<QualityStats>("/api/stats/quality") })
+
+export const useCompanies = () => useQuery({ queryKey: ["companies"], queryFn: () => api.get<Company[]>("/api/companies") })
+export const usePurchaseOrders = (status?: boolean) =>
+  useQuery({ queryKey: ["purchase-orders", status], queryFn: () => api.get<PurchaseOrder[]>(`/api/purchase-orders${qs({ status })}`) })
+export const usePurchaseOrder = (poId: string | undefined) =>
+  useQuery({
+    queryKey: ["purchase-orders", "detail", poId],
+    queryFn: () => api.get<PurchaseOrderDetail>(`/api/purchase-orders/${poId}`),
+    enabled: !!poId,
+  })
+export const useDrawings = (params: { po_id?: string; dispatch?: boolean } = {}) =>
+  useQuery({ queryKey: ["drawings", params], queryFn: () => api.get<Drawing[]>(`/api/drawings${qs(params)}`) })
+
+export const useTasks = (params: { mine?: boolean; user_id?: string; status?: boolean; awaiting_qa?: boolean; drawing_id?: string; po_id?: string } = {}) =>
+  useQuery({ queryKey: ["tasks", params], queryFn: () => api.get<Task[]>(`/api/tasks${qs(params)}`) })
+
+export const useInventory = (params: { category?: string; low_stock?: boolean } = {}) =>
+  useQuery({ queryKey: ["inventory", params], queryFn: () => api.get<InventoryItem[]>(`/api/inventory${qs(params)}`) })
+
+export const useUsers = (active?: boolean) =>
+  useQuery({ queryKey: ["users", active], queryFn: () => api.get<User[]>(`/api/users${qs({ active })}`) })
+export const useUserGroups = () =>
+  useQuery({ queryKey: ["user-groups"], queryFn: () => api.get<UserGroup[]>("/api/user-groups"), staleTime: Infinity })
+export const useTaskTypes = () => useQuery({ queryKey: ["task-types"], queryFn: () => api.get<TaskType[]>("/api/task-types") })
+
+export const useQualityIssues = (status?: string) =>
+  useQuery({ queryKey: ["quality-issues", status], queryFn: () => api.get<QualityIssue[]>(`/api/quality-issues${qs({ status })}`) })
+
+// ---------- writes ----------
+/** Everything derived from orders/tasks/stock is cheap to refetch, so writes refresh all data. */
+function useWrite<TVars, TResult = unknown>(fn: (v: TVars) => Promise<TResult>, success?: string | ((r: TResult) => string)) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: (r) => {
+      qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "me" && q.queryKey[0] !== "user-groups" })
+      if (success) toast({ title: typeof success === "function" ? success(r) : success })
+    },
+    onError: (e: Error) => toast({ title: "Something went wrong", description: e.message, variant: "destructive" }),
+  })
+}
+
+export const useCreateCompany = () =>
+  useWrite((b: Partial<Company>) => api.post<Company>("/api/companies", b), (c) => `Company ${c.company_id} added`)
+export const useUpdateCompany = () =>
+  useWrite(({ id, ...b }: Partial<Company> & { id: string }) => api.patch<Company>(`/api/companies/${id}`, b), "Company updated")
+export const useDeleteCompany = () => useWrite((id: string) => api.del(`/api/companies/${id}`), "Company deleted")
+
+export interface PurchaseOrderInput {
+  company_id: string
+  deadline_date: string
+  price: number
+  notes?: string | null
+  drawings?: { drawing_name: string; task_type_ids: number[] }[]
+}
+export const useCreatePurchaseOrder = () =>
+  useWrite((b: PurchaseOrderInput) => api.post<PurchaseOrderDetail>("/api/purchase-orders", b), (po) => `Purchase order ${po.po_id} created`)
+export const useUpdatePurchaseOrder = () =>
+  useWrite(
+    ({ id, ...b }: Partial<PurchaseOrderInput> & { id: string; status?: boolean }) => api.patch<PurchaseOrderDetail>(`/api/purchase-orders/${id}`, b),
+    (po) => `${po.po_id} updated`,
+  )
+export const useDeletePurchaseOrder = () => useWrite((id: string) => api.del(`/api/purchase-orders/${id}`), "Purchase order deleted")
+
+export const useCreateDrawing = () =>
+  useWrite((b: { po_id: string; drawing_name: string; task_type_ids: number[] }) => api.post<Drawing>("/api/drawings", b), (d) => `Drawing ${d.drawing_id} added`)
+export const useUpdateDrawing = () =>
+  useWrite(
+    ({ id, ...b }: { id: string; drawing_name?: string; dispatch?: boolean; task_type_ids?: number[] }) => api.patch<Drawing>(`/api/drawings/${id}`, b),
+    (d) => (d.dispatch ? `${d.drawing_id} marked as dispatched` : `${d.drawing_id} updated`),
+  )
+export const useDeleteDrawing = () => useWrite((id: string) => api.del(`/api/drawings/${id}`), "Drawing deleted")
+
+export interface TaskInput {
+  type_id: number
+  user_id: string
+  drawing_id: string
+  due_date: string
+  details?: string | null
+  materials?: { material_id: string; quantity: number }[]
+}
+export const useCreateTask = () => useWrite((b: TaskInput) => api.post<Task>("/api/tasks", b), (t) => `Task ${t.task_id} assigned to ${t.user_full_name ?? t.username}`)
+export const useUpdateTask = () =>
+  useWrite(({ id, ...b }: Partial<TaskInput> & { id: string }) => api.patch<Task>(`/api/tasks/${id}`, b), "Task updated")
+export const useSetTaskStatus = () =>
+  useWrite(
+    ({ id, status }: { id: string; status: boolean }) => api.post<Task>(`/api/tasks/${id}/status`, { status }),
+    (t) => (t.status ? `${t.task_id} marked complete` : `${t.task_id} reopened`),
+  )
+export const useTaskQA = () =>
+  useWrite(
+    ({ id, ...b }: { id: string; passed: boolean; notes?: string; severity?: string }) => api.post<Task>(`/api/tasks/${id}/qa`, b),
+    (t) => (t.qa_status ? `${t.task_id} passed inspection` : `${t.task_id} rejected and sent back for rework`),
+  )
+export const useDeleteTask = () => useWrite((id: string) => api.del(`/api/tasks/${id}`), "Task deleted")
+
+export type InventoryInput = Omit<InventoryItem, "material_id" | "created_at" | "updated_at" | "stock_status" | "stock_value">
+export const useCreateInventory = () =>
+  useWrite((b: InventoryInput) => api.post<InventoryItem>("/api/inventory", b), (i) => `${i.material_name} added as ${i.material_id}`)
+export const useUpdateInventory = () =>
+  useWrite(({ id, ...b }: Partial<InventoryInput> & { id: string }) => api.patch<InventoryItem>(`/api/inventory/${id}`, b), "Item updated")
+export const useAdjustInventory = () =>
+  useWrite(
+    ({ id, delta }: { id: string; delta: number }) => api.post<InventoryItem>(`/api/inventory/${id}/adjust`, { delta }),
+    (i) => `${i.material_name}: ${i.material_qty} ${i.unit} in stock`,
+  )
+export const useDeleteInventory = () => useWrite((id: string) => api.del(`/api/inventory/${id}`), "Item deleted")
+
+export interface UserInput {
+  username?: string
+  password?: string
+  user_group?: number
+  full_name?: string | null
+  email?: string | null
+  position?: string | null
+  phone_number?: string | null
+  is_active?: boolean
+}
+export const useCreateUser = () => useWrite((b: UserInput) => api.post<User>("/api/users", b), (u) => `Employee ${u.user_id} created`)
+export const useUpdateUser = () =>
+  useWrite(({ id, ...b }: UserInput & { id: string }) => api.patch<User>(`/api/users/${id}`, b), (u) => `${u.full_name ?? u.username} updated`)
+export const useDeleteUser = () => useWrite((id: string) => api.del(`/api/users/${id}`), "Employee deleted")
+
+export const useCreateTaskType = () =>
+  useWrite((b: { task_type_name: string; task_type_details?: string }) => api.post<TaskType>("/api/task-types", b), (t) => `Task type “${t.task_type_name}” added`)
+export const useDeleteTaskType = () => useWrite((id: number) => api.del(`/api/task-types/${id}`), "Task type deleted")
+
+export const useCreateIssue = () =>
+  useWrite(
+    (b: { title: string; description?: string; severity: string; drawing_id?: string | null; task_id?: string | null }) =>
+      api.post<QualityIssue>("/api/quality-issues", b),
+    (q) => `Issue ${q.issue_id} reported`,
+  )
+export const useUpdateIssue = () =>
+  useWrite(
+    ({ id, ...b }: { id: string; status?: string; severity?: string; title?: string; description?: string | null }) =>
+      api.patch<QualityIssue>(`/api/quality-issues/${id}`, b),
+    (q) => `${q.issue_id} is now ${q.status}`,
+  )
+export const useDeleteIssue = () => useWrite((id: string) => api.del(`/api/quality-issues/${id}`), "Issue deleted")

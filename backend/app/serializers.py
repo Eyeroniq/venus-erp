@@ -1,0 +1,150 @@
+"""Model -> response-schema conversion shared by the routers."""
+
+from datetime import date
+
+from app import models, schemas
+
+
+def pct(done: int, total: int) -> int:
+    return round(done * 100 / total) if total else 0
+
+
+def drawing_out(d: models.Drawing) -> schemas.DrawingOut:
+    total = len(d.tasks)
+    done = sum(1 for t in d.tasks if t.status)
+    return schemas.DrawingOut(
+        drawing_id=d.drawing_id,
+        po_id=d.po_id,
+        company_id=d.company_id,
+        company_name=d.company.company_name,
+        drawing_name=d.drawing_name,
+        dispatch=d.dispatch,
+        created_at=d.created_at,
+        deadline_date=d.purchase_order.deadline_date,
+        task_types=[schemas.TaskGroupOut.model_validate(t) for t in d.task_types],
+        task_total=total,
+        task_done=done,
+        progress=100 if d.dispatch else pct(done, total),
+    )
+
+
+def po_out(po: models.PurchaseOrder) -> schemas.PurchaseOrderOut:
+    tasks = [t for d in po.drawings for t in d.tasks]
+    done = sum(1 for t in tasks if t.status)
+    return schemas.PurchaseOrderOut(
+        po_id=po.po_id,
+        company_id=po.company_id,
+        company_name=po.company.company_name,
+        deadline_date=po.deadline_date,
+        status=po.status,
+        price=float(po.price),
+        notes=po.notes,
+        created_at=po.created_at,
+        updated_at=po.updated_at,
+        drawings_assigned=list(po.drawings_assigned or []),
+        drawing_count=len(po.drawings),
+        dispatched_count=sum(1 for d in po.drawings if d.dispatch),
+        task_total=len(tasks),
+        task_done=done,
+        progress=100 if po.status else pct(done, len(tasks)),
+    )
+
+
+def po_detail(po: models.PurchaseOrder) -> schemas.PurchaseOrderDetail:
+    return schemas.PurchaseOrderDetail(
+        **po_out(po).model_dump(), drawings=[drawing_out(d) for d in po.drawings]
+    )
+
+
+def user_out(u: models.User, open_tasks: int = 0) -> schemas.UserOut:
+    return schemas.UserOut(
+        user_id=u.user_id,
+        username=u.username,
+        full_name=u.full_name,
+        email=u.email,
+        position=u.position,
+        phone_number=u.phone_number,
+        is_active=u.is_active,
+        user_group=u.user_group,
+        group_name=u.group.name,
+        created_at=u.created_at,
+        last_login=u.last_login,
+        open_tasks=open_tasks,
+    )
+
+
+def stock_status(qty: float, reorder: float) -> str:
+    if qty <= 0:
+        return "Out of Stock"
+    if qty <= reorder:
+        return "Low Stock"
+    return "In Stock"
+
+
+def inventory_out(i: models.InventoryItem) -> schemas.InventoryOut:
+    qty = float(i.material_qty)
+    reorder = float(i.reorder_level or 0)
+    price = float(i.unit_price) if i.unit_price is not None else None
+    return schemas.InventoryOut(
+        material_id=i.material_id,
+        material_name=i.material_name,
+        material_qty=qty,
+        unit_price=price,
+        reorder_level=reorder,
+        category=i.category,
+        unit=i.unit,
+        location=i.location,
+        created_at=i.created_at,
+        updated_at=i.updated_at,
+        stock_status=stock_status(qty, reorder),
+        stock_value=round(qty * (price or 0), 2),
+    )
+
+
+def task_out(t: models.Task) -> schemas.TaskOut:
+    return schemas.TaskOut(
+        task_id=t.task_id,
+        type_id=t.type_id,
+        task_type_name=t.task_type.task_type_name,
+        user_id=t.user_id,
+        username=t.user.username,
+        user_full_name=t.user.full_name,
+        po_id=t.po_id,
+        drawing_id=t.drawing_id,
+        drawing_name=t.drawing.drawing_name,
+        company_name=t.purchase_order.company.company_name,
+        created_at=t.created_at,
+        due_date=t.due_date,
+        status=t.status,
+        qa_status=t.qa_status,
+        details=t.details,
+        completed_at=t.completed_at,
+        material_amount=float(t.material_amount),
+        materials=[
+            schemas.TaskMaterialOut(
+                material_id=m.material_id,
+                material_name=m.material.material_name,
+                quantity_used=float(m.quantity_used),
+                unit=m.material.unit,
+            )
+            for m in t.materials
+        ],
+        is_overdue=(not t.status) and t.due_date < date.today(),
+    )
+
+
+def issue_out(q: models.QualityIssue) -> schemas.QualityIssueOut:
+    return schemas.QualityIssueOut(
+        issue_id=q.issue_id,
+        title=q.title,
+        description=q.description,
+        task_id=q.task_id,
+        drawing_id=q.drawing_id,
+        drawing_name=q.drawing.drawing_name if q.drawing else None,
+        reported_by=q.reported_by,
+        reporter_name=(q.reporter.full_name or q.reporter.username) if q.reporter else None,
+        severity=q.severity,
+        status=q.status,
+        created_at=q.created_at,
+        resolved_at=q.resolved_at,
+    )
