@@ -10,6 +10,7 @@ import { Field, FormSection, Page, PageHeader } from "@/components/common"
 import { CompanyDialog, TaskTypePicker } from "@/components/erp-forms"
 import { toast } from "@/hooks/use-toast"
 import { fmtMoney, isoDate } from "@/lib/format"
+import { useAuth } from "@/lib/auth"
 import { useCompanies, useCreatePurchaseOrder } from "@/lib/queries"
 
 interface DrawingRow {
@@ -23,6 +24,7 @@ export default function CreatePurchaseOrderPage() {
   const [params] = useSearchParams()
   const { data: companies = [] } = useCompanies()
   const create = useCreatePurchaseOrder()
+  const { can } = useAuth()
 
   const [company, setCompany] = useState(params.get("company") ?? "")
   const [deadline, setDeadline] = useState<Date | undefined>()
@@ -77,9 +79,11 @@ export default function CreatePurchaseOrderPage() {
                     ))}
                 </SelectContent>
               </Select>
-              <Button variant="outline" onClick={() => setCompanyOpen(true)}>
-                <Plus /> New
-              </Button>
+              {can("companies.write") && (
+                <Button variant="outline" onClick={() => setCompanyOpen(true)}>
+                  <Plus /> New
+                </Button>
+              )}
             </div>
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">

@@ -7,6 +7,7 @@ import { Empty, Loading, Metric, Metrics, Page, PageHeader, Pill, Progress } fro
 import { DataTable, type Column } from "@/components/data-table"
 import { TaskDialog } from "@/components/erp-forms"
 import { TasksTable } from "@/components/tasks-table"
+import { useAuth } from "@/lib/auth"
 import { daysUntil, dueLabel, fmtDate } from "@/lib/format"
 import { useDrawings, useProductionStats, useTasks, useTaskTypes, useUpdateDrawing } from "@/lib/queries"
 import type { Drawing } from "@/lib/types"
@@ -23,6 +24,7 @@ function DrawingStatus({ d }: { d: Drawing }) {
 function ProductionOrders({ onAssign }: { onAssign: (drawingId: string) => void }) {
   const q = useDrawings()
   const update = useUpdateDrawing()
+  const { can } = useAuth()
   const columns: Column<Drawing>[] = [
     {
       header: "Drawing",
@@ -66,15 +68,17 @@ function ProductionOrders({ onAssign }: { onAssign: (drawingId: string) => void 
       className: "text-right",
       cell: (d) => (
         <div className="flex justify-end gap-1.5">
-          {!d.dispatch && (
+          {!d.dispatch && can("tasks.manage") && (
             <Button size="sm" variant="ghost" onClick={() => onAssign(d.drawing_id)}>
               <Plus /> Task
             </Button>
           )}
-          <Button size="sm" variant="outline" onClick={() => update.mutate({ id: d.drawing_id, dispatch: !d.dispatch })}>
-            {d.dispatch ? <Undo2 /> : <Truck />}
-            {d.dispatch ? "Undo" : "Dispatch"}
-          </Button>
+          {can("drawings.write") && (
+            <Button size="sm" variant="outline" onClick={() => update.mutate({ id: d.drawing_id, dispatch: !d.dispatch })}>
+              {d.dispatch ? <Undo2 /> : <Truck />}
+              {d.dispatch ? "Undo" : "Dispatch"}
+            </Button>
+          )}
         </div>
       ),
     },
@@ -124,6 +128,7 @@ function WorkCenters() {
 }
 
 export default function ProductionPage() {
+  const { can } = useAuth()
   const [params, setParams] = useSearchParams()
   const tab = params.get("tab") ?? "schedule"
   const { data: s, isLoading } = useProductionStats()
@@ -137,9 +142,11 @@ export default function ProductionPage() {
         title="Production"
         description="What is on the shop floor this week, by work center and by drawing."
         actions={
-          <Button onClick={() => setAssign({ open: true })}>
-            <Plus /> Assign task
-          </Button>
+          can("tasks.manage") && (
+            <Button onClick={() => setAssign({ open: true })}>
+              <Plus /> Assign task
+            </Button>
+          )
         }
       />
       <Metrics>

@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session, selectinload
 from app import schemas
 from app.database import get_db
 from app.models import Task, User, UserGroup
-from app.security import get_current_user, hash_password, require_admin
+from app.security import get_current_user, has_permission, hash_password, require
 from app.serializers import user_out
 
 router = APIRouter(prefix="/api/users", tags=["users"])
@@ -38,7 +38,7 @@ def get_user(user_id: str, db: Session = Depends(get_db)):
     return user_out(_load(db, user_id), _open_task_counts(db).get(user_id, 0))
 
 
-@router.post("", response_model=schemas.UserOut, status_code=201, dependencies=[Depends(require_admin)])
+@router.post("", response_model=schemas.UserOut, status_code=201, dependencies=[Depends(require("users.manage"))])
 def create_user(body: schemas.UserCreate, db: Session = Depends(get_db)):
     if db.scalar(select(User).where(User.username == body.username)):
         raise HTTPException(409, "Username already exists")
@@ -55,7 +55,7 @@ def create_user(body: schemas.UserCreate, db: Session = Depends(get_db)):
 def update_user(
     user_id: str, body: schemas.UserUpdate, db: Session = Depends(get_db), current: User = Depends(get_current_user)
 ):
-    is_admin = current.group.name == "Admin"
+    is_admin = has_permission(current, "users.manage")
     if not is_admin and current.user_id != user_id:
         raise HTTPException(403, "You can only edit your own profile")
     u = _load(db, user_id)
@@ -74,7 +74,7 @@ def update_user(
 
 
 @router.delete("/{user_id}", status_code=204)
-def delete_user(user_id: str, db: Session = Depends(get_db), current: User = Depends(require_admin)):
+def delete_user(user_id: str, db: Session = Depends(get_db), current: User = Depends(require("users.manage"))):
     if user_id == current.user_id:
         raise HTTPException(409, "You cannot delete your own account")
     u = _load(db, user_id)

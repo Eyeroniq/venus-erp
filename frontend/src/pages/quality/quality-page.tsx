@@ -15,6 +15,7 @@ import { DataTable, type Column } from "@/components/data-table"
 import { useConfirm } from "@/components/confirm-dialog"
 import { IssueDialog } from "@/components/erp-forms"
 import { TasksTable } from "@/components/tasks-table"
+import { useAuth } from "@/lib/auth"
 import { fmtDate } from "@/lib/format"
 import { useDeleteIssue, useQualityIssues, useQualityStats, useTasks, useUpdateIssue } from "@/lib/queries"
 import type { QualityIssue } from "@/lib/types"
@@ -26,6 +27,7 @@ function IssuesTable({ status, unresolved, onReport }: { status?: string; unreso
   const update = useUpdateIssue()
   const del = useDeleteIssue()
   const confirm = useConfirm()
+  const { can } = useAuth()
   const rows = q.data && (unresolved ? q.data.filter((i) => i.status !== "Resolved").sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]) : q.data)
 
   const columns: Column<QualityIssue>[] = [
@@ -71,7 +73,8 @@ function IssuesTable({ status, unresolved, onReport }: { status?: string; unreso
     {
       header: <span className="sr-only">Actions</span>,
       className: "w-10",
-      cell: (i) => (
+      cell: (i) =>
+        !can("quality.manage") && !can("quality.delete") ? null : (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${i.issue_id}`}>
@@ -79,21 +82,23 @@ function IssuesTable({ status, unresolved, onReport }: { status?: string; unreso
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-48">
-            {i.status === "Open" && (
+            {can("quality.manage") && i.status === "Open" && (
               <DropdownMenuItem onClick={() => update.mutate({ id: i.issue_id, status: "In Progress" })}>
                 <Timer /> Start working on it
               </DropdownMenuItem>
             )}
-            {i.status !== "Resolved" ? (
-              <DropdownMenuItem onClick={() => update.mutate({ id: i.issue_id, status: "Resolved" })}>
-                <CheckCircle2 /> Mark resolved
-              </DropdownMenuItem>
-            ) : (
-              <DropdownMenuItem onClick={() => update.mutate({ id: i.issue_id, status: "Open" })}>
-                <RotateCcw /> Reopen
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuSeparator />
+            {can("quality.manage") &&
+              (i.status !== "Resolved" ? (
+                <DropdownMenuItem onClick={() => update.mutate({ id: i.issue_id, status: "Resolved" })}>
+                  <CheckCircle2 /> Mark resolved
+                </DropdownMenuItem>
+              ) : (
+                <DropdownMenuItem onClick={() => update.mutate({ id: i.issue_id, status: "Open" })}>
+                  <RotateCcw /> Reopen
+                </DropdownMenuItem>
+              ))}
+            {can("quality.delete") && can("quality.manage") && <DropdownMenuSeparator />}
+            {can("quality.delete") && (
             <DropdownMenuItem
               className="text-danger focus:text-danger"
               onClick={async () => {
@@ -103,9 +108,10 @@ function IssuesTable({ status, unresolved, onReport }: { status?: string; unreso
             >
               <Trash2 /> Delete issue
             </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
-      ),
+        ),
     },
   ]
 
@@ -138,6 +144,7 @@ function IssuesTable({ status, unresolved, onReport }: { status?: string; unreso
 }
 
 export default function QualityPage() {
+  const { can } = useAuth()
   const [params, setParams] = useSearchParams()
   const tab = params.get("tab") ?? "issues"
   const { data: s, isLoading } = useQualityStats()
@@ -197,7 +204,11 @@ export default function QualityPage() {
           <IssuesTable unresolved onReport={() => setReportOpen(true)} />
         </TabsContent>
         <TabsContent value="inspections" className="space-y-3">
-          <p className="text-base text-ink-3">Passing approves the operation. Rejecting logs an issue and sends the task back to the worker.</p>
+          <p className="text-base text-ink-3">
+            {can("tasks.inspect")
+              ? "Passing approves the operation. Rejecting logs an issue and sends the task back to the worker."
+              : "Finished operations waiting for a QA inspector. Only the QA group can pass or reject them."}
+          </p>
           <TasksTable
             tasks={awaiting.data}
             isLoading={awaiting.isLoading}

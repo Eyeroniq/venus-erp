@@ -16,6 +16,7 @@ import { Field, Nil, TaskStatusPill } from "@/components/common"
 import { DataTable, type Column, type EmptySpec } from "@/components/data-table"
 import { useConfirm } from "@/components/confirm-dialog"
 import { FormDialog } from "@/components/erp-forms"
+import { useAuth } from "@/lib/auth"
 import { dueLabel, fmtDate, fmtNumber } from "@/lib/format"
 import { useDeleteTask, useSetTaskStatus, useTaskQA } from "@/lib/queries"
 import type { Severity, Task } from "@/lib/types"
@@ -91,6 +92,12 @@ export function TasksTable({
   const del = useDeleteTask()
   const confirm = useConfirm()
   const [rejecting, setRejecting] = useState<Task | null>(null)
+  const { user, can } = useAuth()
+  // mirrors the API: your own tasks, or anyone's with tasks.update_any; QA-passed tasks need a supervisor
+  const canSetStatus = (t: Task) => can("tasks.update_any") || t.user_id === user?.user_id
+  const canReopen = (t: Task) => canSetStatus(t) && (!t.qa_status || can("tasks.update_any"))
+  const canInspect = can("tasks.inspect")
+  const canManage = can("tasks.manage")
 
   const columns: Column<Task>[] = [
     {
@@ -168,24 +175,29 @@ export function TasksTable({
       className: "text-right",
       cell: (t) =>
         t.status ? (
-          t.qa_status ? (
+          t.qa_status && !canReopen(t) ? (
             <span className="text-sm text-ink-3">Approved</span>
-          ) : (
+          ) : canReopen(t) ? (
             <Button size="sm" variant="ghost" onClick={() => setStatus.mutate({ id: t.task_id, status: false })}>
               <RotateCcw /> Reopen
             </Button>
-          )
-        ) : (
+          ) : null
+        ) : canSetStatus(t) ? (
           <Button size="sm" variant="outline" onClick={() => setStatus.mutate({ id: t.task_id, status: true })}>
             <Check /> Mark done
           </Button>
+        ) : (
+          <span className="text-sm text-ink-3">Assigned to {t.user_full_name?.split(" ")[0] ?? t.username}</span>
         ),
     })
   else if (mode === "qa")
     columns.push({
       header: <span className="sr-only">Actions</span>,
       className: "text-right",
-      cell: (t) => (
+      cell: (t) =>
+        !canInspect ? (
+          <span className="whitespace-nowrap text-sm text-ink-3">QA inspects this</span>
+        ) : (
         <div className="flex justify-end gap-2">
           <Button size="sm" variant="outline" onClick={() => qa.mutate({ id: t.task_id, passed: true })}>
             <ShieldCheck /> Pass
@@ -194,13 +206,14 @@ export function TasksTable({
             <ShieldX /> Reject
           </Button>
         </div>
-      ),
+        ),
     })
   else
     columns.push({
       header: <span className="sr-only">Actions</span>,
       className: "w-10",
-      cell: (t) => (
+      cell: (t) =>
+        !(canSetStatus(t) || (canInspect && t.status && !t.qa_status) || canManage) ? null : (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${t.task_id}`}>
@@ -209,11 +222,13 @@ export function TasksTable({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-48">
             <DropdownMenuLabel className="text-sm font-medium text-ink-3 tnum">{t.task_id}</DropdownMenuLabel>
-            <DropdownMenuItem onClick={() => setStatus.mutate({ id: t.task_id, status: !t.status })}>
-              {t.status ? <RotateCcw /> : <Check />}
-              {t.status ? "Reopen task" : "Mark done"}
-            </DropdownMenuItem>
-            {t.status && !t.qa_status && (
+            {(t.status ? canReopen(t) : canSetStatus(t)) && (
+              <DropdownMenuItem onClick={() => setStatus.mutate({ id: t.task_id, status: !t.status })}>
+                {t.status ? <RotateCcw /> : <Check />}
+                {t.status ? "Reopen task" : "Mark done"}
+              </DropdownMenuItem>
+            )}
+            {canInspect && t.status && !t.qa_status && (
               <>
                 <DropdownMenuItem onClick={() => qa.mutate({ id: t.task_id, passed: true })}>
                   <ShieldCheck /> Pass inspection
@@ -223,7 +238,8 @@ export function TasksTable({
                 </DropdownMenuItem>
               </>
             )}
-            <DropdownMenuSeparator />
+            {canManage && <DropdownMenuSeparator />}
+            {canManage && (
             <DropdownMenuItem
               className="text-danger focus:text-danger"
               onClick={async () => {
@@ -240,9 +256,10 @@ export function TasksTable({
             >
               <Trash2 /> Delete task
             </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
-      ),
+        ),
     })
 
   return (

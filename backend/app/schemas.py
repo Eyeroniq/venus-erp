@@ -170,6 +170,10 @@ class UserOut(BaseModel):
     open_tasks: int = 0
 
 
+class MeOut(UserOut):
+    permissions: list[str]
+
+
 # ---------- inventory ----------
 class InventoryBase(BaseModel):
     material_name: str = Field(min_length=1)

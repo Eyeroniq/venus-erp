@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 from app import schemas
 from app.database import get_db
 from app.models import Drawing, InventoryItem, PurchaseOrder, QualityIssue, Task, TaskGroup, TaskMaterial, User
-from app.security import get_current_user
+from app.security import forbidden, get_current_user, has_permission, require
 from app.serializers import task_out
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
@@ -71,7 +71,7 @@ def get_task(task_id: str, db: Session = Depends(get_db), _: User = Depends(get_
 
 
 @router.post("", response_model=schemas.TaskOut, status_code=201)
-def create_task(body: schemas.TaskCreate, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+def create_task(body: schemas.TaskCreate, db: Session = Depends(get_db), _: User = Depends(require("tasks.manage"))):
     drawing = db.get(Drawing, body.drawing_id)
     if not drawing:
         raise HTTPException(422, "Unknown drawing")
@@ -111,7 +111,7 @@ def create_task(body: schemas.TaskCreate, db: Session = Depends(get_db), _: User
 
 
 @router.patch("/{task_id}", response_model=schemas.TaskOut)
-def update_task(task_id: str, body: schemas.TaskUpdate, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+def update_task(task_id: str, body: schemas.TaskUpdate, db: Session = Depends(get_db), _: User = Depends(require("tasks.manage"))):
     task = db.get(Task, task_id)
     if not task:
         raise HTTPException(404, "Task not found")
@@ -131,6 +131,11 @@ def set_task_status(
     task = db.get(Task, task_id)
     if not task:
         raise HTTPException(404, "Task not found")
+    # workers may only change their own tasks; supervisors may change anyone's
+    if task.user_id != current.user_id and not has_permission(current, "tasks.update_any"):
+        raise forbidden(current, "tasks.update_any")
+    if task.qa_status and not has_permission(current, "tasks.update_any"):
+        raise HTTPException(409, "This task has passed QA and can only be reopened by a supervisor.")
     task.status = body.status
     task.completed_at = datetime.now() if body.status else None
     if not body.status:
@@ -141,7 +146,7 @@ def set_task_status(
 
 
 @router.post("/{task_id}/qa", response_model=schemas.TaskOut)
-def quality_check(task_id: str, body: schemas.TaskQA, db: Session = Depends(get_db), current: User = Depends(get_current_user)):
+def quality_check(task_id: str, body: schemas.TaskQA, db: Session = Depends(get_db), current: User = Depends(require("tasks.inspect"))):
     """Inspect a completed task. Passing marks it QA-approved; failing logs a quality
     issue and sends the task back to the worker."""
     task = db.scalar(select(Task).options(*TASK_LOAD).where(Task.task_id == task_id))
@@ -171,7 +176,7 @@ def quality_check(task_id: str, body: schemas.TaskQA, db: Session = Depends(get_
 
 
 @router.delete("/{task_id}", status_code=204)
-def delete_task(task_id: str, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+def delete_task(task_id: str, db: Session = Depends(get_db), _: User = Depends(require("tasks.manage"))):
     task = db.scalar(select(Task).options(selectinload(Task.materials)).where(Task.task_id == task_id))
     if not task:
         raise HTTPException(404, "Task not found")

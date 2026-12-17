@@ -11,7 +11,8 @@ import { useAuth } from "@/lib/auth"
 import { useCreateTaskType, useDeleteTaskType, useProductionStats, useTaskTypes, useUserGroups, useUsers } from "@/lib/queries"
 
 export default function AdminPage() {
-  const { isAdmin } = useAuth()
+  const { can } = useAuth()
+  const isAdmin = can("settings.manage")
   const types = useTaskTypes()
   const groups = useUserGroups()
   const users = useUsers()

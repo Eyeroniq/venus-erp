@@ -14,6 +14,7 @@ import { Nil, Page, PageHeader, Pill, Progress } from "@/components/common"
 import { DataTable, type Column } from "@/components/data-table"
 import { useConfirm } from "@/components/confirm-dialog"
 import { CompanyDialog } from "@/components/erp-forms"
+import { useAuth } from "@/lib/auth"
 import { daysUntil, dueLabel, fmtDate, fmtMoney } from "@/lib/format"
 import { useCompanies, useDeleteCompany, useDeletePurchaseOrder, usePurchaseOrders, useUpdatePurchaseOrder } from "@/lib/queries"
 import type { Company, PurchaseOrder } from "@/lib/types"
@@ -31,6 +32,7 @@ function OrdersTable({ status }: { status?: boolean }) {
   const del = useDeletePurchaseOrder()
   const confirm = useConfirm()
   const navigate = useNavigate()
+  const { can } = useAuth()
 
   const columns: Column<PurchaseOrder>[] = [
     {
@@ -86,11 +88,14 @@ function OrdersTable({ status }: { status?: boolean }) {
             <DropdownMenuItem onClick={() => navigate(`/purchase/${o.po_id}`)}>
               <Eye /> Open order
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => update.mutate({ id: o.po_id, status: !o.status })}>
-              {o.status ? <RotateCcw /> : <CheckCircle2 />}
-              {o.status ? "Reopen order" : "Mark completed"}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
+            {can("orders.write") && (
+              <DropdownMenuItem onClick={() => update.mutate({ id: o.po_id, status: !o.status })}>
+                {o.status ? <RotateCcw /> : <CheckCircle2 />}
+                {o.status ? "Reopen order" : "Mark completed"}
+              </DropdownMenuItem>
+            )}
+            {can("orders.delete") && <DropdownMenuSeparator />}
+            {can("orders.delete") && (
             <DropdownMenuItem
               className="text-danger focus:text-danger"
               onClick={async () => {
@@ -107,6 +112,7 @@ function OrdersTable({ status }: { status?: boolean }) {
             >
               <Trash2 /> Delete order
             </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       ),
@@ -130,7 +136,7 @@ function OrdersTable({ status }: { status?: boolean }) {
           : {
               title: status === false ? "No open orders" : "No purchase orders yet",
               description: "A purchase order holds the customer, deadline, value and the drawings to manufacture.",
-              action: (
+              action: can("orders.write") && (
                 <Button size="sm" asChild>
                   <Link to="/purchase/create">New purchase order</Link>
                 </Button>
@@ -148,6 +154,8 @@ function CompaniesTable() {
   const navigate = useNavigate()
   const [editing, setEditing] = useState<Company | null>(null)
   const [open, setOpen] = useState(false)
+  const { can } = useAuth()
+  const anyAction = can("companies.write") || can("orders.write") || can("companies.delete")
 
   const columns: Column<Company>[] = [
     { header: "ID", cell: (c) => <span className="whitespace-nowrap font-medium tnum">{c.company_id}</span> },
@@ -174,7 +182,8 @@ function CompaniesTable() {
     {
       header: <span className="sr-only">Actions</span>,
       className: "w-10",
-      cell: (c) => (
+      cell: (c) =>
+        !anyAction ? null : (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${c.company_name}`}>
@@ -182,18 +191,23 @@ function CompaniesTable() {
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-48">
-            <DropdownMenuItem
-              onClick={() => {
-                setEditing(c)
-                setOpen(true)
-              }}
-            >
-              <Pencil /> Edit company
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => navigate(`/purchase/create?company=${c.company_id}`)}>
-              <ShoppingCart /> New order for company
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
+            {can("companies.write") && (
+              <DropdownMenuItem
+                onClick={() => {
+                  setEditing(c)
+                  setOpen(true)
+                }}
+              >
+                <Pencil /> Edit company
+              </DropdownMenuItem>
+            )}
+            {can("orders.write") && (
+              <DropdownMenuItem onClick={() => navigate(`/purchase/create?company=${c.company_id}`)}>
+                <ShoppingCart /> New order for company
+              </DropdownMenuItem>
+            )}
+            {can("companies.delete") && <DropdownMenuSeparator />}
+            {can("companies.delete") && (
             <DropdownMenuItem
               className="text-danger focus:text-danger"
               onClick={async () => {
@@ -210,9 +224,10 @@ function CompaniesTable() {
             >
               <Trash2 /> Delete company
             </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
-      ),
+        ),
     },
   ]
 
@@ -231,16 +246,18 @@ function CompaniesTable() {
         rowClassName={(c) => (c.is_active ? undefined : "text-ink-3")}
         empty={{ title: "No companies yet", description: "Add the customers who send you purchase orders." }}
         toolbar={
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              setEditing(null)
-              setOpen(true)
-            }}
-          >
-            <Plus /> Add company
-          </Button>
+          can("companies.write") && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setEditing(null)
+                setOpen(true)
+              }}
+            >
+              <Plus /> Add company
+            </Button>
+          )
         }
       />
       <CompanyDialog open={open} onOpenChange={setOpen} company={editing} />
@@ -249,6 +266,7 @@ function CompaniesTable() {
 }
 
 export default function PurchasePage() {
+  const { can } = useAuth()
   const [params, setParams] = useSearchParams()
   const tab = params.get("tab") ?? "orders"
   return (
@@ -257,11 +275,13 @@ export default function PurchasePage() {
         title="Purchase orders"
         description="Customer orders, the drawings on each one, and the companies that place them."
         actions={
-          <Button asChild>
-            <Link to="/purchase/create">
-              <Plus /> New purchase order
-            </Link>
-          </Button>
+          can("orders.write") && (
+            <Button asChild>
+              <Link to="/purchase/create">
+                <Plus /> New purchase order
+              </Link>
+            </Button>
+          )
         }
       />
       <Tabs value={tab} onValueChange={(t) => setParams({ tab: t }, { replace: true })}>

@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app import schemas
 from app.database import get_db
 from app.models import Task, TaskGroup, UserGroup
-from app.security import get_current_user, require_admin
+from app.security import get_current_user, require
 
 router = APIRouter(prefix="/api", tags=["lookups"], dependencies=[Depends(get_current_user)])
 
@@ -20,7 +20,7 @@ def list_task_types(db: Session = Depends(get_db)):
     return db.scalars(select(TaskGroup).order_by(TaskGroup.task_type_id)).all()
 
 
-@router.post("/task-types", response_model=schemas.TaskGroupOut, status_code=201, dependencies=[Depends(require_admin)])
+@router.post("/task-types", response_model=schemas.TaskGroupOut, status_code=201, dependencies=[Depends(require("settings.manage"))])
 def create_task_type(body: schemas.TaskGroupCreate, db: Session = Depends(get_db)):
     tg = TaskGroup(**body.model_dump())
     db.add(tg)
@@ -29,7 +29,7 @@ def create_task_type(body: schemas.TaskGroupCreate, db: Session = Depends(get_db
     return tg
 
 
-@router.delete("/task-types/{task_type_id}", status_code=204, dependencies=[Depends(require_admin)])
+@router.delete("/task-types/{task_type_id}", status_code=204, dependencies=[Depends(require("settings.manage"))])
 def delete_task_type(task_type_id: int, db: Session = Depends(get_db)):
     tg = db.get(TaskGroup, task_type_id)
     if not tg:

@@ -17,6 +17,7 @@ import { Empty, ErrorState, Facts, Field, Page, PageHeader, Pill, Progress, Sect
 import { useConfirm } from "@/components/confirm-dialog"
 import { DrawingDialog, FormDialog, TaskDialog } from "@/components/erp-forms"
 import { TasksTable } from "@/components/tasks-table"
+import { useAuth } from "@/lib/auth"
 import { daysUntil, dueLabel, fmtDate, fmtMoney, isoDate, toDate } from "@/lib/format"
 import { useDeleteDrawing, useDeletePurchaseOrder, usePurchaseOrder, useTasks, useUpdateDrawing, useUpdatePurchaseOrder } from "@/lib/queries"
 import type { Drawing, PurchaseOrderDetail } from "@/lib/types"
@@ -64,6 +65,7 @@ function DrawingCard({ d, onEdit, onAssign }: { d: Drawing; onEdit: () => void; 
   const update = useUpdateDrawing()
   const del = useDeleteDrawing()
   const confirm = useConfirm()
+  const { can } = useAuth()
   const ready = !d.dispatch && d.task_total > 0 && d.task_done === d.task_total
   return (
     <article className="flex flex-col gap-4 rounded-lg border border-rule p-4">
@@ -88,15 +90,18 @@ function DrawingCard({ d, onEdit, onAssign }: { d: Drawing; onEdit: () => void; 
       </ol>
       <Progress done={d.task_done} total={d.task_total} percent={d.progress} />
       <footer className="mt-auto flex items-center gap-2">
-        {!d.dispatch && (
+        {!d.dispatch && can("tasks.manage") && (
           <Button size="sm" variant="outline" onClick={onAssign}>
             <Plus /> Assign task
           </Button>
         )}
-        <Button size="sm" variant={ready ? "default" : "outline"} onClick={() => update.mutate({ id: d.drawing_id, dispatch: !d.dispatch })}>
-          {d.dispatch ? <Undo2 /> : <Truck />}
-          {d.dispatch ? "Undo dispatch" : "Dispatch"}
-        </Button>
+        {can("drawings.write") && (
+          <Button size="sm" variant={ready ? "default" : "outline"} onClick={() => update.mutate({ id: d.drawing_id, dispatch: !d.dispatch })}>
+            {d.dispatch ? <Undo2 /> : <Truck />}
+            {d.dispatch ? "Undo dispatch" : "Dispatch"}
+          </Button>
+        )}
+        {can("drawings.write") && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button size="icon-sm" variant="ghost" className="ml-auto" aria-label={`More actions for ${d.drawing_id}`}>
@@ -119,6 +124,7 @@ function DrawingCard({ d, onEdit, onAssign }: { d: Drawing; onEdit: () => void; 
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        )}
       </footer>
     </article>
   )
@@ -132,6 +138,7 @@ export default function PurchaseOrderDetailPage() {
   const update = useUpdatePurchaseOrder()
   const del = useDeletePurchaseOrder()
   const confirm = useConfirm()
+  const { can } = useAuth()
 
   const [editOpen, setEditOpen] = useState(false)
   const [drawingDialog, setDrawingDialog] = useState<{ open: boolean; drawing: Drawing | null }>({ open: false, drawing: null })
@@ -169,13 +176,18 @@ export default function PurchaseOrderDetailPage() {
         description={`${po.company_name}. Received ${fmtDate(po.created_at)}, updated ${fmtDate(po.updated_at)}.`}
         actions={
           <>
-            <Button variant="outline" onClick={() => setEditOpen(true)}>
-              <Pencil /> Edit
-            </Button>
-            <Button variant={readyToComplete ? "default" : "outline"} onClick={() => update.mutate({ id: po.po_id, status: !po.status })}>
-              {po.status ? <RotateCcw /> : <CheckCircle2 />}
-              {po.status ? "Reopen order" : "Mark completed"}
-            </Button>
+            {can("orders.write") && (
+              <>
+                <Button variant="outline" onClick={() => setEditOpen(true)}>
+                  <Pencil /> Edit
+                </Button>
+                <Button variant={readyToComplete ? "default" : "outline"} onClick={() => update.mutate({ id: po.po_id, status: !po.status })}>
+                  {po.status ? <RotateCcw /> : <CheckCircle2 />}
+                  {po.status ? "Reopen order" : "Mark completed"}
+                </Button>
+              </>
+            )}
+            {can("orders.delete") && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="outline" size="icon" aria-label="More order actions">
@@ -194,6 +206,7 @@ export default function PurchaseOrderDetailPage() {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            )}
           </>
         }
       />
@@ -222,9 +235,11 @@ export default function PurchaseOrderDetailPage() {
         title="Drawings"
         description={`${po.drawing_count} parts on this order, ${openDrawings} still in production.`}
         actions={
-          <Button size="sm" variant="outline" onClick={() => setDrawingDialog({ open: true, drawing: null })}>
-            <Plus /> Add drawing
-          </Button>
+          can("drawings.write") && (
+            <Button size="sm" variant="outline" onClick={() => setDrawingDialog({ open: true, drawing: null })}>
+              <Plus /> Add drawing
+            </Button>
+          )
         }
       >
         {po.drawings.length === 0 ? (
@@ -232,9 +247,11 @@ export default function PurchaseOrderDetailPage() {
             title="No drawings on this order"
             description="Add the parts to manufacture so tasks can be assigned to the shop floor."
             action={
-              <Button size="sm" onClick={() => setDrawingDialog({ open: true, drawing: null })}>
-                Add drawing
-              </Button>
+              can("drawings.write") && (
+                <Button size="sm" onClick={() => setDrawingDialog({ open: true, drawing: null })}>
+                  Add drawing
+                </Button>
+              )
             }
           />
         ) : (
@@ -262,7 +279,8 @@ export default function PurchaseOrderDetailPage() {
           onRetry={() => tasks.refetch()}
           empty={{ title: "No tasks yet", description: "Assign a task from a drawing above to start production." }}
           toolbar={
-            openDrawings > 0 && (
+            openDrawings > 0 &&
+            can("tasks.manage") && (
               <Button
                 size="sm"
                 variant="outline"

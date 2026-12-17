@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, selectinload
 from app import schemas
 from app.database import get_db
 from app.models import Drawing, QualityIssue, Task, User
-from app.security import get_current_user
+from app.security import get_current_user, require
 from app.serializers import issue_out
 
 router = APIRouter(prefix="/api/quality-issues", tags=["quality"])
@@ -46,7 +46,7 @@ def create_issue(body: schemas.QualityIssueCreate, db: Session = Depends(get_db)
     return issue_out(_load(db, issue.issue_id))
 
 
-@router.patch("/{issue_id}", response_model=schemas.QualityIssueOut, dependencies=[Depends(get_current_user)])
+@router.patch("/{issue_id}", response_model=schemas.QualityIssueOut, dependencies=[Depends(require("quality.manage"))])
 def update_issue(issue_id: str, body: schemas.QualityIssueUpdate, db: Session = Depends(get_db)):
     issue = _load(db, issue_id)
     data = body.model_dump(exclude_unset=True)
@@ -59,7 +59,7 @@ def update_issue(issue_id: str, body: schemas.QualityIssueUpdate, db: Session = 
     return issue_out(_load(db, issue_id))
 
 
-@router.delete("/{issue_id}", status_code=204, dependencies=[Depends(get_current_user)])
+@router.delete("/{issue_id}", status_code=204, dependencies=[Depends(require("quality.delete"))])
 def delete_issue(issue_id: str, db: Session = Depends(get_db)):
     issue = _load(db, issue_id)
     db.delete(issue)

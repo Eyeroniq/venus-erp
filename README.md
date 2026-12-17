@@ -91,6 +91,24 @@ All endpoints except `/api/auth/login` and `/api/health` need `Authorization: Be
 | Lookups | `GET /api/user-groups`, `GET/POST /api/task-types`, `DELETE /api/task-types/{id}` |
 | Stats | `GET /api/stats/overview`, `/api/stats/production`, `/api/stats/quality` |
 
+## Roles and permissions
+
+Every signed-in user can view everything, report a quality issue, edit their own profile and mark **their own**
+tasks done. Everything else depends on the user's group (`backend/app/security.py`, `ROLE_PERMISSIONS`):
+
+| Group | Can also |
+|---|---|
+| Admin | Everything, including deleting orders, companies and stock, managing employees and settings |
+| Production | Add/edit companies and orders, manage drawings (incl. dispatch), assign/edit/delete tasks, change anyone's task status, add/edit/adjust stock, update quality issues |
+| QA | Pass or reject tasks in inspection, update and delete quality issues |
+| Accounts | Add/edit companies and purchase orders |
+| Worker | Nothing extra |
+
+The API enforces these (403 with a reason, e.g. "Your group (Worker) is not allowed to delete purchase orders.").
+`GET /api/auth/me` returns the user's `permissions`, and the UI hides actions the user cannot take. A task that has
+passed QA can only be reopened by Production or Admin. To change the policy, edit `ROLE_PERMISSIONS` and the
+tests in `backend/tests/test_permissions.py`.
+
 ## Design system
 
 The UI follows the app-screen rules of the [Hallmark](https://www.usehallmark.com/) design skill ("modern-minimal")

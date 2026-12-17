@@ -1,12 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { api, setUnauthorizedHandler, tokenStore } from "./api"
-import type { User } from "./types"
+import type { Me, Permission } from "./types"
 
 interface AuthState {
-  user: User | null
+  user: Me | null
   isLoading: boolean
   isAdmin: boolean
+  /** true when the signed-in user's group holds this permission */
+  can: (permission: Permission) => boolean
   login: (username: string, password: string) => Promise<void>
   logout: () => void
 }
@@ -27,7 +29,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const me = useQuery({
     queryKey: ["me", token],
-    queryFn: () => api.get<User>("/api/auth/me"),
+    queryFn: () => api.get<Me>("/api/auth/me"),
     enabled: !!token,
     retry: false,
     staleTime: 5 * 60_000,
@@ -43,7 +45,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       user: token ? (me.data ?? null) : null,
       isLoading: !!token && me.isLoading,
-      isAdmin: me.data?.group_name === "Admin",
+      // an older API without a permissions list means no extra rights
+      isAdmin: !!me.data?.permissions?.includes("users.manage"),
+      can: (p: Permission) => !!me.data?.permissions?.includes(p),
       login,
       logout,
     }),

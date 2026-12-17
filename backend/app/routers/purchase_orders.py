@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session, selectinload
 from app import schemas
 from app.database import get_db
 from app.models import Company, Drawing, PurchaseOrder, TaskGroup
-from app.security import get_current_user
+from app.security import get_current_user, require
 from app.serializers import drawing_out, po_detail, po_out
 
 router = APIRouter(prefix="/api", tags=["purchase orders"], dependencies=[Depends(get_current_user)])
@@ -70,7 +70,7 @@ def get_purchase_order(po_id: str, db: Session = Depends(get_db)):
     return po_detail(_load_po(db, po_id))
 
 
-@router.post("/purchase-orders", response_model=schemas.PurchaseOrderDetail, status_code=201)
+@router.post("/purchase-orders", response_model=schemas.PurchaseOrderDetail, status_code=201, dependencies=[Depends(require("orders.write"))])
 def create_purchase_order(body: schemas.PurchaseOrderCreate, db: Session = Depends(get_db)):
     if not db.get(Company, body.company_id):
         raise HTTPException(422, "Unknown company")
@@ -89,7 +89,7 @@ def create_purchase_order(body: schemas.PurchaseOrderCreate, db: Session = Depen
     return po_detail(_load_po(db, po.po_id))
 
 
-@router.patch("/purchase-orders/{po_id}", response_model=schemas.PurchaseOrderDetail)
+@router.patch("/purchase-orders/{po_id}", response_model=schemas.PurchaseOrderDetail, dependencies=[Depends(require("orders.write"))])
 def update_purchase_order(po_id: str, body: schemas.PurchaseOrderUpdate, db: Session = Depends(get_db)):
     po = db.get(PurchaseOrder, po_id)
     if not po:
@@ -104,7 +104,7 @@ def update_purchase_order(po_id: str, body: schemas.PurchaseOrderUpdate, db: Ses
     return po_detail(_load_po(db, po_id))
 
 
-@router.delete("/purchase-orders/{po_id}", status_code=204)
+@router.delete("/purchase-orders/{po_id}", status_code=204, dependencies=[Depends(require("orders.delete"))])
 def delete_purchase_order(po_id: str, db: Session = Depends(get_db)):
     po = db.get(PurchaseOrder, po_id)
     if not po:
@@ -124,7 +124,7 @@ def list_drawings(po_id: str | None = None, dispatch: bool | None = None, db: Se
     return [drawing_out(d) for d in db.scalars(q)]
 
 
-@router.post("/drawings", response_model=schemas.DrawingOut, status_code=201)
+@router.post("/drawings", response_model=schemas.DrawingOut, status_code=201, dependencies=[Depends(require("drawings.write"))])
 def create_drawing(body: schemas.DrawingCreate, db: Session = Depends(get_db)):
     po = db.get(PurchaseOrder, body.po_id)
     if not po:
@@ -138,7 +138,7 @@ def create_drawing(body: schemas.DrawingCreate, db: Session = Depends(get_db)):
     return drawing_out(db.scalar(select(Drawing).options(*DRAWING_LOAD).where(Drawing.drawing_id == drawing.drawing_id)))
 
 
-@router.patch("/drawings/{drawing_id}", response_model=schemas.DrawingOut)
+@router.patch("/drawings/{drawing_id}", response_model=schemas.DrawingOut, dependencies=[Depends(require("drawings.write"))])
 def update_drawing(drawing_id: str, body: schemas.DrawingUpdate, db: Session = Depends(get_db)):
     drawing = db.scalar(select(Drawing).options(*DRAWING_LOAD).where(Drawing.drawing_id == drawing_id))
     if not drawing:
@@ -153,7 +153,7 @@ def update_drawing(drawing_id: str, body: schemas.DrawingUpdate, db: Session = D
     return drawing_out(db.scalar(select(Drawing).options(*DRAWING_LOAD).where(Drawing.drawing_id == drawing_id)))
 
 
-@router.delete("/drawings/{drawing_id}", status_code=204)
+@router.delete("/drawings/{drawing_id}", status_code=204, dependencies=[Depends(require("drawings.write"))])
 def delete_drawing(drawing_id: str, db: Session = Depends(get_db)):
     drawing = db.get(Drawing, drawing_id)
     if not drawing:

@@ -15,6 +15,27 @@ export interface User {
   open_tasks: number
 }
 
+export type Permission =
+  | "companies.write"
+  | "companies.delete"
+  | "orders.write"
+  | "orders.delete"
+  | "drawings.write"
+  | "tasks.manage"
+  | "tasks.update_any"
+  | "tasks.inspect"
+  | "inventory.write"
+  | "inventory.delete"
+  | "quality.manage"
+  | "quality.delete"
+  | "users.manage"
+  | "settings.manage"
+
+/** The signed-in user, with what their group may do (from /api/auth/me). */
+export interface Me extends User {
+  permissions: Permission[]
+}
+
 export interface UserGroup {
   id: number
   name: string

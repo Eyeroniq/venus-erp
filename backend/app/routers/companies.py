@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app import schemas
 from app.database import get_db
 from app.models import Company, PurchaseOrder
-from app.security import get_current_user
+from app.security import get_current_user, require
 
 router = APIRouter(prefix="/api/companies", tags=["companies"], dependencies=[Depends(get_current_user)])
 
@@ -48,7 +48,7 @@ def get_company(company_id: str, db: Session = Depends(get_db)):
     return _with_counts(db, [c])[0]
 
 
-@router.post("", response_model=schemas.CompanyOut, status_code=201)
+@router.post("", response_model=schemas.CompanyOut, status_code=201, dependencies=[Depends(require("companies.write"))])
 def create_company(body: schemas.CompanyCreate, db: Session = Depends(get_db)):
     c = Company(**body.model_dump())
     db.add(c)
@@ -57,7 +57,7 @@ def create_company(body: schemas.CompanyCreate, db: Session = Depends(get_db)):
     return _with_counts(db, [c])[0]
 
 
-@router.patch("/{company_id}", response_model=schemas.CompanyOut)
+@router.patch("/{company_id}", response_model=schemas.CompanyOut, dependencies=[Depends(require("companies.write"))])
 def update_company(company_id: str, body: schemas.CompanyUpdate, db: Session = Depends(get_db)):
     c = db.get(Company, company_id)
     if not c:
@@ -69,7 +69,7 @@ def update_company(company_id: str, body: schemas.CompanyUpdate, db: Session = D
     return _with_counts(db, [c])[0]
 
 
-@router.delete("/{company_id}", status_code=204)
+@router.delete("/{company_id}", status_code=204, dependencies=[Depends(require("companies.delete"))])
 def delete_company(company_id: str, db: Session = Depends(get_db)):
     c = db.get(Company, company_id)
     if not c:

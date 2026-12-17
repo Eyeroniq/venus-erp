@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app import schemas
 from app.database import get_db
 from app.models import User
-from app.security import create_access_token, get_current_user, verify_password
+from app.security import create_access_token, get_current_user, permissions_for, verify_password
 from app.serializers import user_out
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -26,6 +26,6 @@ def login(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get
     return schemas.Token(access_token=create_access_token(user.user_id))
 
 
-@router.get("/me", response_model=schemas.UserOut)
+@router.get("/me", response_model=schemas.MeOut)
 def me(user: User = Depends(get_current_user)):
-    return user_out(user)
+    return schemas.MeOut(**user_out(user).model_dump(), permissions=sorted(permissions_for(user)))

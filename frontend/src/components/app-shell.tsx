@@ -356,7 +356,7 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
 // ------------------------------------------------------------------ command palette
 function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const navigate = useNavigate()
-  const { isAdmin } = useAuth()
+  const { can } = useAuth()
   const orders = useQuery({ queryKey: ["purchase-orders", undefined], queryFn: () => api.get<PurchaseOrder[]>("/api/purchase-orders"), enabled: open })
   const drawings = useQuery({ queryKey: ["drawings", {}], queryFn: () => api.get<Drawing[]>("/api/drawings"), enabled: open })
   const items = useQuery({ queryKey: ["inventory", {}], queryFn: () => api.get<InventoryItem[]>("/api/inventory"), enabled: open })
@@ -372,19 +372,25 @@ function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (
       <CommandInput placeholder="Type a page, order, drawing, item or person" />
       <CommandList>
         <CommandEmpty>Nothing matches. Try an ID such as PO-002 or MAT-001.</CommandEmpty>
-        <CommandGroup heading="Create">
-          <CommandItem onSelect={() => go("/purchase/create")}>
-            <Plus /> New purchase order
-          </CommandItem>
-          <CommandItem onSelect={() => go("/inventory/add")}>
-            <Plus /> New inventory item
-          </CommandItem>
-          {isAdmin && (
-            <CommandItem onSelect={() => go("/hr/add-employee")}>
-              <Plus /> New employee
-            </CommandItem>
-          )}
-        </CommandGroup>
+        {(can("orders.write") || can("inventory.write") || can("users.manage")) && (
+          <CommandGroup heading="Create">
+            {can("orders.write") && (
+              <CommandItem onSelect={() => go("/purchase/create")}>
+                <Plus /> New purchase order
+              </CommandItem>
+            )}
+            {can("inventory.write") && (
+              <CommandItem onSelect={() => go("/inventory/add")}>
+                <Plus /> New inventory item
+              </CommandItem>
+            )}
+            {can("users.manage") && (
+              <CommandItem onSelect={() => go("/hr/add-employee")}>
+                <Plus /> New employee
+              </CommandItem>
+            )}
+          </CommandGroup>
+        )}
         <CommandGroup heading="Go to">
           {ALL_NAV.map((n) => (
             <CommandItem key={n.to} value={`page ${n.label}`} onSelect={() => go(n.to)}>

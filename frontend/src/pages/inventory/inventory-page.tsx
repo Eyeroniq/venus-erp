@@ -16,6 +16,7 @@ import { DataTable, type Column } from "@/components/data-table"
 import { useConfirm } from "@/components/confirm-dialog"
 import { FormDialog } from "@/components/erp-forms"
 import { toast } from "@/hooks/use-toast"
+import { useAuth } from "@/lib/auth"
 import { CATEGORY_LABELS, fmtMoney, fmtNumber } from "@/lib/format"
 import { useAdjustInventory, useDeleteInventory, useInventory, useUpdateInventory } from "@/lib/queries"
 import type { InventoryItem } from "@/lib/types"
@@ -102,6 +103,7 @@ function InventoryTable({ category, lowStock }: { category?: string; lowStock?: 
   const confirm = useConfirm()
   const [editing, setEditing] = useState<InventoryItem | null>(null)
   const [adjusting, setAdjusting] = useState<InventoryItem | null>(null)
+  const { can } = useAuth()
 
   const columns: Column<InventoryItem>[] = [
     {
@@ -139,7 +141,8 @@ function InventoryTable({ category, lowStock }: { category?: string; lowStock?: 
     {
       header: <span className="sr-only">Actions</span>,
       className: "w-10",
-      cell: (i) => (
+      cell: (i) =>
+        !can("inventory.write") && !can("inventory.delete") ? null : (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${i.material_name}`}>
@@ -147,13 +150,18 @@ function InventoryTable({ category, lowStock }: { category?: string; lowStock?: 
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-44">
-            <DropdownMenuItem onClick={() => setAdjusting(i)}>
-              <ArrowDownUp /> Adjust stock
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => setEditing(i)}>
-              <Pencil /> Edit item
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
+            {can("inventory.write") && (
+              <>
+                <DropdownMenuItem onClick={() => setAdjusting(i)}>
+                  <ArrowDownUp /> Adjust stock
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setEditing(i)}>
+                  <Pencil /> Edit item
+                </DropdownMenuItem>
+              </>
+            )}
+            {can("inventory.delete") && <DropdownMenuSeparator />}
+            {can("inventory.delete") && (
             <DropdownMenuItem
               className="text-danger focus:text-danger"
               onClick={async () => {
@@ -170,9 +178,10 @@ function InventoryTable({ category, lowStock }: { category?: string; lowStock?: 
             >
               <Trash2 /> Delete item
             </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
-      ),
+        ),
     },
   ]
 
@@ -194,7 +203,7 @@ function InventoryTable({ category, lowStock }: { category?: string; lowStock?: 
             : {
                 title: "No items in this category",
                 description: "Items you add here can be issued to production tasks.",
-                action: (
+                action: can("inventory.write") && (
                   <Button size="sm" asChild>
                     <Link to="/inventory/add">New inventory item</Link>
                   </Button>
@@ -219,6 +228,7 @@ const TABS = [
 ]
 
 export default function InventoryPage() {
+  const { can } = useAuth()
   const [params, setParams] = useSearchParams()
   const tab = params.get("tab") ?? "all"
   const { data: all, isLoading } = useInventory()
@@ -233,11 +243,13 @@ export default function InventoryPage() {
         title="Inventory"
         description="Raw material, tooling, work in progress and finished parts across all stores."
         actions={
-          <Button asChild>
-            <Link to="/inventory/add">
-              <Plus /> New item
-            </Link>
-          </Button>
+          can("inventory.write") && (
+            <Button asChild>
+              <Link to="/inventory/add">
+                <Plus /> New item
+              </Link>
+            </Button>
+          )
         }
       />
       <Metrics>

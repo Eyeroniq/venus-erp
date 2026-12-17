@@ -17,7 +17,7 @@ import HRPage from "@/pages/hr/hr-page"
 import AddEmployeePage from "@/pages/hr/add-employee"
 import WorkerPage from "@/pages/worker/worker-page"
 import AdminPage from "@/pages/admin"
-import { ComingSoonPage, NotFoundPage } from "@/pages/placeholder"
+import { ComingSoonPage, NotFoundPage, RequirePermission } from "@/pages/placeholder"
 
 function RequireAuth() {
   const { user, isLoading } = useAuth()
@@ -49,14 +49,14 @@ export default function App() {
       <Route element={<RequireAuth />}>
         <Route index element={<DashboardPage />} />
         <Route path="purchase" element={<PurchasePage />} />
-        <Route path="purchase/create" element={<CreatePurchaseOrderPage />} />
+        <Route path="purchase/create" element={<RequirePermission permission="orders.write" back="/purchase"><CreatePurchaseOrderPage /></RequirePermission>} />
         <Route path="purchase/:poId" element={<PurchaseOrderDetailPage />} />
         <Route path="inventory" element={<InventoryPage />} />
-        <Route path="inventory/add" element={<AddInventoryItemPage />} />
+        <Route path="inventory/add" element={<RequirePermission permission="inventory.write" back="/inventory"><AddInventoryItemPage /></RequirePermission>} />
         <Route path="production" element={<ProductionPage />} />
         <Route path="quality" element={<QualityPage />} />
         <Route path="hr" element={<HRPage />} />
-        <Route path="hr/add-employee" element={<AddEmployeePage />} />
+        <Route path="hr/add-employee" element={<RequirePermission permission="users.manage" back="/hr"><AddEmployeePage /></RequirePermission>} />
         <Route path="worker" element={<WorkerPage />} />
         <Route path="admin" element={<AdminPage />} />
         <Route path="accounts" element={<ComingSoonPage title="Accounts Management" />} />

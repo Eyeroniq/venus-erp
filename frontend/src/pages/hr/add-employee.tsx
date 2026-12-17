@@ -1,20 +1,16 @@
 import { useState, type FormEvent } from "react"
-import { Navigate, useNavigate } from "react-router-dom"
+import { useNavigate } from "react-router-dom"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { FormSection, Page, PageHeader } from "@/components/common"
 import { toast } from "@/hooks/use-toast"
-import { useAuth } from "@/lib/auth"
 import { useCreateUser } from "@/lib/queries"
 import { EmployeeFields, employeeFromUser, toUserInput } from "./employee-form"
 
 export default function AddEmployeePage() {
   const navigate = useNavigate()
-  const { isAdmin } = useAuth()
   const create = useCreateUser()
   const [form, setForm] = useState(employeeFromUser())
-
-  if (!isAdmin) return <Navigate to="/hr" replace />
 
   const submit = (e: FormEvent) => {
     e.preventDefault()

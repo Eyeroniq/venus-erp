@@ -8,6 +8,7 @@ import { DataTable } from "@/components/data-table"
 import { api } from "@/lib/api"
 import { tooltipProps, useChartColors } from "@/lib/chart"
 import { daysUntil, dueLabel, fmtDate, fmtMoney, fmtNumber } from "@/lib/format"
+import { useAuth } from "@/lib/auth"
 import { useOverview, useProductionStats, usePurchaseOrders, useQualityStats } from "@/lib/queries"
 import type { PurchaseOrder } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -43,6 +44,7 @@ export default function DashboardPage() {
   const production = useProductionStats()
   const quality = useQualityStats()
   const colors = useChartColors()
+  const { can } = useAuth()
   const o = overview.data
   const openValue = o ? o.total_order_value - o.completed_order_value : 0
   const pipeline = open.data ? [...open.data].sort((a, b) => a.deadline_date.localeCompare(b.deadline_date)) : undefined
@@ -90,11 +92,13 @@ export default function DashboardPage() {
             <Button variant="outline" onClick={downloadOrdersCsv}>
               <Download /> Export orders
             </Button>
-            <Button asChild>
-              <Link to="/purchase/create">
-                <Plus /> New purchase order
-              </Link>
-            </Button>
+            {can("orders.write") && (
+              <Button asChild>
+                <Link to="/purchase/create">
+                  <Plus /> New purchase order
+                </Link>
+              </Button>
+            )}
           </>
         }
       />
@@ -164,7 +168,7 @@ export default function DashboardPage() {
             empty={{
               title: "No open orders",
               description: "New customer orders appear here with their deadline and progress.",
-              action: (
+              action: can("orders.write") && (
                 <Button size="sm" asChild>
                   <Link to="/purchase/create">New purchase order</Link>
                 </Button>

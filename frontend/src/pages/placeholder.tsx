@@ -1,6 +1,9 @@
+import type React from "react"
 import { Link } from "react-router-dom"
 import { Button } from "@/components/ui/button"
 import { Empty, Page, PageHeader } from "@/components/common"
+import { useAuth } from "@/lib/auth"
+import type { Permission } from "@/lib/types"
 
 export function ComingSoonPage({ title }: { title: string }) {
   return (
@@ -12,6 +15,32 @@ export function ComingSoonPage({ title }: { title: string }) {
         action={
           <Button size="sm" variant="outline" asChild>
             <Link to="/">Open the dashboard</Link>
+          </Button>
+        }
+      />
+    </Page>
+  )
+}
+
+const WHY: Record<string, string> = {
+  "orders.write": "create or edit purchase orders",
+  "inventory.write": "add inventory items",
+  "users.manage": "add employees",
+}
+
+/** Renders the page only for groups holding `permission`; otherwise says why and where to go. */
+export function RequirePermission({ permission, back, children }: { permission: Permission; back: string; children: React.ReactNode }) {
+  const { can, user } = useAuth()
+  if (can(permission)) return <>{children}</>
+  return (
+    <Page>
+      <PageHeader title="Not available for your group" />
+      <Empty
+        title={`Your group (${user?.group_name}) cannot ${WHY[permission] ?? "do this"}.`}
+        description="Ask an admin to change your group if you need this. You can still view everything."
+        action={
+          <Button size="sm" variant="outline" asChild>
+            <Link to={back}>Go back</Link>
           </Button>
         }
       />
