@@ -3,6 +3,7 @@ import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom"
 import { Loader2 } from "lucide-react"
 import { ErrorBoundary } from "@/components/error-boundary"
 import { AppShell } from "@/components/app-shell"
+import { SlowHint } from "@/components/slow-hint"
 import { useAuth } from "@/lib/auth"
 import LoginPage from "@/pages/login"
 import DashboardPage from "@/pages/dashboard"
@@ -28,8 +29,11 @@ function RequireAuth() {
   }, [location.pathname])
   if (isLoading)
     return (
-      <div className="flex min-h-screen items-center justify-center text-muted-foreground">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Loading…
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 px-6 text-center text-base text-ink-3">
+        <span className="flex items-center gap-2">
+          <Loader2 className="h-4 w-4 animate-spin" /> Signing you in
+        </span>
+        <SlowHint active />
       </div>
     )
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />

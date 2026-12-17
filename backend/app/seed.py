@@ -111,7 +111,7 @@ def seed_demo(db: Session, admin: User) -> None:
     for username, grp, name, pos in people:
         u = User(
             username=username,
-            password_hash=hash_password("worker123"),
+            password_hash=hash_password(get_settings().seed_demo_password),
             user_group=group_id(db, grp),
             full_name=name,
             position=pos,
@@ -215,7 +215,7 @@ def seed_demo(db: Session, admin: User) -> None:
             )
         )
     db.commit()
-    print("Demo data created (demo staff accounts use the password 'worker123')")
+    print("Demo data created (demo staff accounts use SEED_DEMO_PASSWORD)")
 
 
 def main() -> None:

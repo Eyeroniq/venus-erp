@@ -4,6 +4,7 @@ import { AlertCircle, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Field } from "@/components/common"
+import { SlowHint } from "@/components/slow-hint"
 import { useAuth } from "@/lib/auth"
 
 export default function LoginPage() {
@@ -71,6 +72,7 @@ export default function LoginPage() {
               {busy && <Loader2 className="animate-spin" />}
               Sign in
             </Button>
+            <SlowHint active={busy} />
           </form>
         </div>
       </main>

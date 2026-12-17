@@ -15,10 +15,23 @@ class Settings(BaseSettings):
     secret_key: str = "change-me"
     access_token_expire_minutes: int = 60 * 12
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    # e.g. https://venus-erp.*\.vercel\.app to also allow Vercel preview deployments
+    cors_origin_regex: str | None = None
 
     # Initial admin account created by `python -m app.seed`
     seed_admin_username: str = "admin"
     seed_admin_password: str = "admin123"
+    # password for the demo staff accounts created by `python -m app.seed --demo`
+    seed_demo_password: str = "worker123"
+
+    @property
+    def sqlalchemy_url(self) -> str:
+        """Hosted Postgres (Neon, Render, Heroku-style) hands out postgres:// or postgresql:// URLs."""
+        url = self.database_url
+        for prefix in ("postgres://", "postgresql://"):
+            if url.startswith(prefix):
+                return "postgresql+psycopg2://" + url[len(prefix):]
+        return url
 
     @property
     def cors_origin_list(self) -> list[str]:

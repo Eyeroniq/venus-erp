@@ -13,6 +13,7 @@ app = FastAPI(title="Venus Engineering ERP API", version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().cors_origin_list,
+    allow_origin_regex=get_settings().cors_origin_regex,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
