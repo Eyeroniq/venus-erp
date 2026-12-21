@@ -15,7 +15,7 @@ import { DataTable, type Column } from "@/components/data-table"
 import { useConfirm } from "@/components/confirm-dialog"
 import { CompanyDialog } from "@/components/erp-forms"
 import { useAuth } from "@/lib/auth"
-import { daysUntil, dueLabel, fmtDate, fmtMoney } from "@/lib/format"
+import { daysUntil, dueLabel, fmtDate, fmtMoney, fmtNumber } from "@/lib/format"
 import { useCompanies, useDeleteCompany, useDeletePurchaseOrder, usePurchaseOrders, useUpdatePurchaseOrder } from "@/lib/queries"
 import type { Company, PurchaseOrder } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -38,9 +38,12 @@ function OrdersTable({ status }: { status?: boolean }) {
     {
       header: "Order",
       cell: (o) => (
-        <Link to={`/purchase/${o.po_id}`} className="whitespace-nowrap font-medium tnum hover:underline">
-          {o.po_id}
-        </Link>
+        <div>
+          <Link to={`/purchase/${o.po_id}`} className="whitespace-nowrap font-medium tnum hover:underline">
+            {o.po_id}
+          </Link>
+          {o.customer_po_number && <div className="whitespace-nowrap text-sm text-ink-3 tnum">PO {o.customer_po_number}</div>}
+        </div>
       ),
     },
     {
@@ -61,6 +64,15 @@ function OrdersTable({ status }: { status?: boolean }) {
             <div className={cn("text-sm", daysUntil(o.deadline_date) < 0 ? "font-medium text-danger" : "text-ink-3")}>{dueLabel(o.deadline_date)}</div>
           )}
         </div>
+      ),
+    },
+    {
+      header: "Qty",
+      numeric: true,
+      cell: (o) => (
+        <span className="tnum">
+          {fmtNumber(o.total_quantity)} <span className="text-ink-3">in {o.drawing_count}</span>
+        </span>
       ),
     },
     { header: "Tasks", cell: (o) => <Progress done={o.task_done} total={o.task_total} percent={o.progress} /> },
@@ -127,8 +139,8 @@ function OrdersTable({ status }: { status?: boolean }) {
       isLoading={q.isLoading}
       error={q.error}
       onRetry={() => q.refetch()}
-      searchText={(o) => `${o.po_id} ${o.company_name} ${o.notes ?? ""}`}
-      searchPlaceholder="Filter by order or customer"
+      searchText={(o) => `${o.po_id} ${o.customer_po_number ?? ""} ${o.company_name} ${o.notes ?? ""}`}
+      searchPlaceholder="Filter by order, customer PO or customer"
       searchParam="q"
       empty={
         status === true

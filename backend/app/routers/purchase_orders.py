@@ -1,10 +1,13 @@
-from fastapi import APIRouter, Depends, HTTPException
+import re
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app import schemas
 from app.database import get_db
 from app.models import Company, Drawing, PurchaseOrder, TaskGroup
+from app.po_parser import parse_pdf
 from app.security import get_current_user, require
 from app.serializers import drawing_out, po_detail, po_out
 
@@ -54,7 +57,75 @@ def _sync_drawings_assigned(db: Session, po_id: str) -> None:
         )
 
 
+LINE_FIELDS = ("item_no", "part_number", "quantity", "unit", "unit_price", "delivery_date", "hsn_code")
+
+
+def _new_drawing(db: Session, po: PurchaseOrder, d: schemas.DrawingIn) -> Drawing:
+    drawing = Drawing(
+        po_id=po.po_id,
+        company_id=po.company_id,
+        drawing_name=d.drawing_name,
+        **{f: getattr(d, f) for f in LINE_FIELDS},
+    )
+    _set_task_types(drawing, _task_types(db, d.task_type_ids))
+    db.add(drawing)
+    db.flush()  # drawing ids come from a DB function that reads existing rows
+    return drawing
+
+
+def _duplicate_of(db: Session, company_id: str | None, customer_po_number: str | None, exclude: str | None = None) -> str | None:
+    if not customer_po_number:
+        return None
+    q = select(PurchaseOrder.po_id).where(PurchaseOrder.customer_po_number == customer_po_number.strip())
+    if company_id:
+        q = q.where(PurchaseOrder.company_id == company_id)
+    if exclude:
+        q = q.where(PurchaseOrder.po_id != exclude)
+    return db.scalar(q)
+
+
+def _norm(name: str) -> str:
+    """Company names compared without case, punctuation or legal suffixes."""
+    s = re.sub(r"[^a-z0-9 ]", " ", name.lower())
+    s = re.sub(r"\b(private|pvt|limited|ltd|llp|inc|co|company|the)\b", " ", s)
+    return " ".join(s.split())
+
+
 # ---------------- purchase orders ----------------
+@router.post("/purchase-orders/parse", response_model=schemas.ParsedPurchaseOrderOut, dependencies=[Depends(require("orders.write"))])
+async def parse_purchase_order(file: UploadFile = File(...), db: Session = Depends(get_db)):
+    """Read a customer's purchase-order PDF into a draft. Nothing is saved."""
+    data = await file.read(5 * 1024 * 1024 + 1)
+    if len(data) > 5 * 1024 * 1024:
+        raise HTTPException(413, "The file is larger than 5 MB.")
+    if not data.startswith(b"%PDF"):
+        raise HTTPException(415, "Only PDF purchase orders can be read.")
+    try:
+        parsed = parse_pdf(data)
+    except Exception:
+        raise HTTPException(422, "This PDF could not be read. It may be damaged or password-protected.")
+
+    match = None
+    companies = list(db.scalars(select(Company)))
+    if parsed.company_gstin:
+        match = next((c for c in companies if (c.gstin or "").upper() == parsed.company_gstin.upper()), None)
+    if not match and parsed.company_name:
+        match = next((c for c in companies if _norm(c.company_name) == _norm(parsed.company_name)), None)
+
+    duplicate = _duplicate_of(db, match.company_id if match else None, parsed.customer_po_number)
+    warnings = list(parsed.warnings)
+    if duplicate:
+        warnings.insert(0, f"PO {parsed.customer_po_number} is already recorded as {duplicate}.")
+    return schemas.ParsedPurchaseOrderOut(
+        file_name=file.filename or "purchase-order.pdf",
+        **parsed.model_dump(exclude={"lines", "warnings", "receiving_date"}),
+        lines=[l.model_dump(mode="json") for l in parsed.lines],
+        warnings=warnings,
+        company_match=schemas.CompanyMatch(company_id=match.company_id, company_name=match.company_name) if match else None,
+        duplicate_of=duplicate,
+    )
+
+
 @router.get("/purchase-orders", response_model=list[schemas.PurchaseOrderOut])
 def list_purchase_orders(status: bool | None = None, company_id: str | None = None, db: Session = Depends(get_db)):
     q = select(PurchaseOrder).options(*PO_LOAD).order_by(PurchaseOrder.created_at.desc(), PurchaseOrder.po_id.desc())
@@ -74,16 +145,27 @@ def get_purchase_order(po_id: str, db: Session = Depends(get_db)):
 def create_purchase_order(body: schemas.PurchaseOrderCreate, db: Session = Depends(get_db)):
     if not db.get(Company, body.company_id):
         raise HTTPException(422, "Unknown company")
+    if dup := _duplicate_of(db, body.company_id, body.customer_po_number):
+        raise HTTPException(409, f"PO {body.customer_po_number} from this company is already recorded as {dup}.")
+    price = body.price
+    if price is None:
+        price = round(sum(d.quantity * (d.unit_price or 0) for d in body.drawings), 2)
     po = PurchaseOrder(
-        company_id=body.company_id, deadline_date=body.deadline_date, price=body.price, notes=body.notes
+        company_id=body.company_id,
+        deadline_date=body.deadline_date,
+        price=price,
+        notes=body.notes,
+        customer_po_number=(body.customer_po_number or "").strip() or None,
+        po_date=body.po_date,
+        payment_terms=body.payment_terms,
+        delivery_terms=body.delivery_terms,
+        currency=body.currency,
+        source_file=body.source_file,
     )
     db.add(po)
     db.flush()  # get the generated PO id
     for d in body.drawings:
-        drawing = Drawing(po_id=po.po_id, company_id=po.company_id, drawing_name=d.drawing_name)
-        _set_task_types(drawing, _task_types(db, d.task_type_ids))
-        db.add(drawing)
-        db.flush()  # drawing ids come from a DB function that reads existing rows
+        _new_drawing(db, po, d)
     _sync_drawings_assigned(db, po.po_id)
     db.commit()
     return po_detail(_load_po(db, po.po_id))
@@ -97,6 +179,10 @@ def update_purchase_order(po_id: str, body: schemas.PurchaseOrderUpdate, db: Ses
     data = body.model_dump(exclude_unset=True)
     if "company_id" in data and not db.get(Company, data["company_id"]):
         raise HTTPException(422, "Unknown company")
+    if data.get("customer_po_number") and (
+        dup := _duplicate_of(db, data.get("company_id", po.company_id), data["customer_po_number"], exclude=po_id)
+    ):
+        raise HTTPException(409, f"PO {data['customer_po_number']} from this company is already recorded as {dup}.")
     for k, v in data.items():
         setattr(po, k, v)
     db.commit()
@@ -129,10 +215,7 @@ def create_drawing(body: schemas.DrawingCreate, db: Session = Depends(get_db)):
     po = db.get(PurchaseOrder, body.po_id)
     if not po:
         raise HTTPException(422, "Unknown purchase order")
-    drawing = Drawing(po_id=po.po_id, company_id=po.company_id, drawing_name=body.drawing_name)
-    _set_task_types(drawing, _task_types(db, body.task_type_ids))
-    db.add(drawing)
-    db.flush()
+    drawing = _new_drawing(db, po, body)
     _sync_drawings_assigned(db, po.po_id)
     db.commit()
     return drawing_out(db.scalar(select(Drawing).options(*DRAWING_LOAD).where(Drawing.drawing_id == drawing.drawing_id)))

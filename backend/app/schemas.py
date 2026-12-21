@@ -41,6 +41,7 @@ class CompanyBase(BaseModel):
     contact_person: str | None = None
     email: str | None = None
     phone: str | None = None
+    gstin: str | None = None
     is_active: bool = True
 
 
@@ -53,6 +54,7 @@ class CompanyUpdate(BaseModel):
     contact_person: str | None = None
     email: str | None = None
     phone: str | None = None
+    gstin: str | None = None
     is_active: bool | None = None
 
 
@@ -64,7 +66,19 @@ class CompanyOut(CompanyBase, ORM):
 
 
 # ---------- drawings ----------
-class DrawingIn(BaseModel):
+class LineFields(BaseModel):
+    """Line-item details from the customer's purchase order."""
+
+    item_no: str | None = None
+    part_number: str | None = None
+    quantity: float = Field(default=1, gt=0)
+    unit: str = "PC"
+    unit_price: float | None = Field(default=None, ge=0)
+    delivery_date: date | None = None
+    hsn_code: str | None = None
+
+
+class DrawingIn(LineFields):
     drawing_name: str = Field(min_length=1)
     task_type_ids: list[int] = []
 
@@ -77,6 +91,13 @@ class DrawingUpdate(BaseModel):
     drawing_name: str | None = Field(default=None, min_length=1)
     dispatch: bool | None = None
     task_type_ids: list[int] | None = None
+    item_no: str | None = None
+    part_number: str | None = None
+    quantity: float | None = Field(default=None, gt=0)
+    unit: str | None = None
+    unit_price: float | None = Field(default=None, ge=0)
+    delivery_date: date | None = None
+    hsn_code: str | None = None
 
 
 class DrawingOut(BaseModel):
@@ -92,13 +113,32 @@ class DrawingOut(BaseModel):
     task_total: int
     task_done: int
     progress: int
+    item_no: str | None
+    part_number: str | None
+    quantity: float
+    unit: str
+    unit_price: float | None
+    net_value: float | None
+    delivery_date: date | None
+    due_date: date
+    hsn_code: str | None
 
 
 # ---------- purchase orders ----------
-class PurchaseOrderCreate(BaseModel):
+class OrderHeaderFields(BaseModel):
+    customer_po_number: str | None = None
+    po_date: date | None = None
+    payment_terms: str | None = None
+    delivery_terms: str | None = None
+    currency: str = "INR"
+    source_file: str | None = None
+
+
+class PurchaseOrderCreate(OrderHeaderFields):
     company_id: str
     deadline_date: date
-    price: float = Field(ge=0)
+    # omitted: the sum of the line items' quantity x unit price
+    price: float | None = Field(default=None, ge=0)
     notes: str | None = None
     drawings: list[DrawingIn] = []
 
@@ -109,6 +149,10 @@ class PurchaseOrderUpdate(BaseModel):
     price: float | None = Field(default=None, ge=0)
     notes: str | None = None
     status: bool | None = None
+    customer_po_number: str | None = None
+    po_date: date | None = None
+    payment_terms: str | None = None
+    delivery_terms: str | None = None
 
 
 class PurchaseOrderOut(BaseModel):
@@ -122,6 +166,13 @@ class PurchaseOrderOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     drawings_assigned: list[str]
+    customer_po_number: str | None
+    po_date: date | None
+    payment_terms: str | None
+    delivery_terms: str | None
+    currency: str
+    source_file: str | None
+    total_quantity: float
     drawing_count: int
     dispatched_count: int
     task_total: int
@@ -131,6 +182,33 @@ class PurchaseOrderOut(BaseModel):
 
 class PurchaseOrderDetail(PurchaseOrderOut):
     drawings: list[DrawingOut]
+
+
+class CompanyMatch(BaseModel):
+    company_id: str
+    company_name: str
+
+
+class ParsedPurchaseOrderOut(BaseModel):
+    """A purchase-order PDF read into a draft. Nothing is saved until the order is created."""
+
+    file_name: str
+    customer_po_number: str | None
+    po_date: date | None
+    deadline_date: date | None
+    company_name: str | None
+    company_gstin: str | None
+    contact_person: str | None
+    contact_email: str | None
+    contact_phone: str | None
+    payment_terms: str | None
+    delivery_terms: str | None
+    currency: str
+    total: float | None
+    lines: list[dict]
+    warnings: list[str]
+    company_match: CompanyMatch | None
+    duplicate_of: str | None
 
 
 # ---------- users ----------

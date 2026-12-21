@@ -51,6 +51,7 @@ class Company(Base):
     contact_person: Mapped[str | None] = mapped_column(Text)
     email: Mapped[str | None] = mapped_column(Text)
     phone: Mapped[str | None] = mapped_column(Text)
+    gstin: Mapped[str | None] = mapped_column(Text)
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=NOW)
 
@@ -67,6 +68,12 @@ class PurchaseOrder(Base):
     status: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     price: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     notes: Mapped[str | None] = mapped_column(Text)
+    customer_po_number: Mapped[str | None] = mapped_column(Text)
+    po_date: Mapped[date | None] = mapped_column(Date)
+    payment_terms: Mapped[str | None] = mapped_column(Text)
+    delivery_terms: Mapped[str | None] = mapped_column(Text)
+    currency: Mapped[str] = mapped_column(Text, server_default=text("'INR'"))
+    source_file: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=NOW)
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=NOW)
 
@@ -97,6 +104,14 @@ class Drawing(Base):
     tasks_required: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
     dispatch: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=NOW)
+    # line-item details from the customer's purchase order
+    item_no: Mapped[str | None] = mapped_column(Text)
+    part_number: Mapped[str | None] = mapped_column(Text)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(12, 3), server_default=text("1"))
+    unit: Mapped[str] = mapped_column(Text, server_default=text("'PC'"))
+    unit_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    delivery_date: Mapped[date | None] = mapped_column(Date)
+    hsn_code: Mapped[str | None] = mapped_column(Text)
 
     purchase_order: Mapped[PurchaseOrder] = relationship(back_populates="drawings")
     company: Mapped[Company] = relationship()

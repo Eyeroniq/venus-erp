@@ -33,7 +33,7 @@ function errorMessage(body: unknown, fallback: string): string {
   return fallback
 }
 
-async function request<T>(method: string, path: string, body?: unknown, form?: URLSearchParams): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, form?: URLSearchParams | FormData): Promise<T> {
   const headers: Record<string, string> = {}
   const token = tokenStore.get()
   if (token) headers.Authorization = `Bearer ${token}`
@@ -56,6 +56,12 @@ async function request<T>(method: string, path: string, body?: unknown, form?: U
 export const api = {
   get: <T>(path: string) => request<T>("GET", path),
   post: <T>(path: string, body?: unknown) => request<T>("POST", path, body ?? {}),
+  /** multipart upload of one file under the field name `file` */
+  upload: <T>(path: string, file: File) => {
+    const fd = new FormData()
+    fd.append("file", file)
+    return request<T>("POST", path, undefined, fd)
+  },
   patch: <T>(path: string, body: unknown) => request<T>("PATCH", path, body),
   del: (path: string) => request<void>("DELETE", path),
   login: (username: string, password: string) =>

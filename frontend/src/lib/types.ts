@@ -53,6 +53,7 @@ export interface Company {
   contact_person: string | null
   email: string | null
   phone: string | null
+  gstin: string | null
   is_active: boolean
   created_at: string
   order_count: number
@@ -72,6 +73,16 @@ export interface Drawing {
   task_total: number
   task_done: number
   progress: number
+  item_no: string | null
+  part_number: string | null
+  quantity: number
+  unit: string
+  unit_price: number | null
+  net_value: number | null
+  delivery_date: string | null
+  /** the line's own delivery date, else the order deadline */
+  due_date: string
+  hsn_code: string | null
 }
 
 export interface PurchaseOrder {
@@ -85,6 +96,13 @@ export interface PurchaseOrder {
   created_at: string
   updated_at: string
   drawings_assigned: string[]
+  customer_po_number: string | null
+  po_date: string | null
+  payment_terms: string | null
+  delivery_terms: string | null
+  currency: string
+  source_file: string | null
+  total_quantity: number
   drawing_count: number
   dispatched_count: number
   task_total: number
@@ -94,6 +112,39 @@ export interface PurchaseOrder {
 
 export interface PurchaseOrderDetail extends PurchaseOrder {
   drawings: Drawing[]
+}
+
+export interface ParsedLine {
+  item_no: string
+  part_number: string
+  description: string
+  quantity: number
+  unit: string
+  unit_price: number
+  net_value: number
+  delivery_date: string | null
+  hsn_code: string | null
+}
+
+/** A customer's purchase-order PDF read into a draft (nothing saved yet). */
+export interface ParsedPurchaseOrder {
+  file_name: string
+  customer_po_number: string | null
+  po_date: string | null
+  deadline_date: string | null
+  company_name: string | null
+  company_gstin: string | null
+  contact_person: string | null
+  contact_email: string | null
+  contact_phone: string | null
+  payment_terms: string | null
+  delivery_terms: string | null
+  currency: string
+  total: number | null
+  lines: ParsedLine[]
+  warnings: string[]
+  company_match: { company_id: string; company_name: string } | null
+  duplicate_of: string | null
 }
 
 export type StockStatus = "In Stock" | "Low Stock" | "Out of Stock"

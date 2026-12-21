@@ -8,7 +8,7 @@ import { DataTable, type Column } from "@/components/data-table"
 import { TaskDialog } from "@/components/erp-forms"
 import { TasksTable } from "@/components/tasks-table"
 import { useAuth } from "@/lib/auth"
-import { daysUntil, dueLabel, fmtDate } from "@/lib/format"
+import { daysUntil, dueLabel, fmtDate, fmtNumber } from "@/lib/format"
 import { useDrawings, useProductionStats, useTasks, useTaskTypes, useUpdateDrawing } from "@/lib/queries"
 import type { Drawing } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -31,7 +31,7 @@ function ProductionOrders({ onAssign }: { onAssign: (drawingId: string) => void 
       cell: (d) => (
         <div className="min-w-[160px]">
           <div className="font-medium">{d.drawing_name}</div>
-          <div className="text-sm text-ink-3 tnum">{d.drawing_id}</div>
+          <div className="text-sm text-ink-3 tnum">{[d.part_number, d.drawing_id].filter(Boolean).join(" · ")}</div>
         </div>
       ),
     },
@@ -47,6 +47,15 @@ function ProductionOrders({ onAssign }: { onAssign: (drawingId: string) => void 
       ),
     },
     {
+      header: "Qty",
+      numeric: true,
+      cell: (d) => (
+        <span className="whitespace-nowrap font-medium tnum">
+          {fmtNumber(d.quantity)} <span className="font-normal text-ink-3">{d.unit}</span>
+        </span>
+      ),
+    },
+    {
       header: "Route",
       cell: (d) => <div className="max-w-[240px] text-sm text-ink-2">{d.task_types.map((t) => t.task_type_name).join(" › ") || "No operations"}</div>,
     },
@@ -55,9 +64,9 @@ function ProductionOrders({ onAssign }: { onAssign: (drawingId: string) => void 
       header: "Due",
       cell: (d) => (
         <div className="whitespace-nowrap">
-          <div>{fmtDate(d.deadline_date)}</div>
+          <div>{fmtDate(d.due_date)}</div>
           {!d.dispatch && (
-            <div className={cn("text-sm", daysUntil(d.deadline_date) < 0 ? "font-medium text-danger" : "text-ink-3")}>{dueLabel(d.deadline_date)}</div>
+            <div className={cn("text-sm", daysUntil(d.due_date) < 0 ? "font-medium text-danger" : "text-ink-3")}>{dueLabel(d.due_date)}</div>
           )}
         </div>
       ),
@@ -91,7 +100,7 @@ function ProductionOrders({ onAssign }: { onAssign: (drawingId: string) => void 
       isLoading={q.isLoading}
       error={q.error}
       onRetry={() => q.refetch()}
-      searchText={(d) => `${d.drawing_id} ${d.drawing_name} ${d.po_id} ${d.company_name}`}
+      searchText={(d) => `${d.drawing_id} ${d.drawing_name} ${d.part_number ?? ""} ${d.po_id} ${d.company_name}`}
       searchPlaceholder="Filter drawings"
       searchParam="q"
       empty={{ title: "No drawings yet", description: "Drawings are added on purchase orders. Each one becomes a production order here." }}

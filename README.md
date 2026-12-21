@@ -91,6 +91,20 @@ All endpoints except `/api/auth/login` and `/api/health` need `Authorization: Be
 | Lookups | `GET /api/user-groups`, `GET/POST /api/task-types`, `DELETE /api/task-types/{id}` |
 | Stats | `GET /api/stats/overview`, `/api/stats/production`, `/api/stats/quality` |
 
+## Importing a customer's purchase order
+
+On **Purchase orders → New purchase order**, drop the customer's PO PDF into the import panel. The backend
+(`POST /api/purchase-orders/parse`, `backend/app/po_parser.py`) reads the text layer with `pypdf` and returns a draft
+(nothing is saved): customer and GSTIN, their PO number and date, payment and delivery terms, and every line item
+with part number, description, quantity, unit, rate, amount and delivery date. The form is filled in for review:
+
+- the customer is matched to an existing company by GSTIN, then by name; otherwise the form offers to add it
+- the deadline is the latest line delivery date (or the PO's receiving date)
+- warnings appear when the lines do not add up to the PDF's total, or when the PO is already recorded
+
+Each line item becomes a drawing with its own quantity, rate and due date. The parser targets SAP-style POs; scanned
+PDFs without a text layer are reported so the order can be typed in.
+
 ## Roles and permissions
 
 Every signed-in user can view everything, report a quality issue, edit their own profile and mark **their own**

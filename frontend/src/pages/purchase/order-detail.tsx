@@ -13,12 +13,14 @@ import {
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
-import { Empty, ErrorState, Facts, Field, Page, PageHeader, Pill, Progress, Section } from "@/components/common"
+import { Empty, ErrorState, Facts, Field, Nil, Page, PageHeader, Pill, Progress, Section } from "@/components/common"
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useConfirm } from "@/components/confirm-dialog"
 import { DrawingDialog, FormDialog, TaskDialog } from "@/components/erp-forms"
 import { TasksTable } from "@/components/tasks-table"
 import { useAuth } from "@/lib/auth"
-import { daysUntil, dueLabel, fmtDate, fmtMoney, isoDate, toDate } from "@/lib/format"
+import { daysUntil, dueLabel, fmtDate, fmtMoney, fmtNumber, isoDate, toDate } from "@/lib/format"
+import { cn } from "@/lib/utils"
 import { useDeleteDrawing, useDeletePurchaseOrder, usePurchaseOrder, useTasks, useUpdateDrawing, useUpdatePurchaseOrder } from "@/lib/queries"
 import type { Drawing, PurchaseOrderDetail } from "@/lib/types"
 import { OrderStatus } from "./purchase-page"
@@ -61,72 +63,119 @@ function EditOrderDialog({ po, open, onOpenChange }: { po: PurchaseOrderDetail; 
   )
 }
 
-function DrawingCard({ d, onEdit, onAssign }: { d: Drawing; onEdit: () => void; onAssign: () => void }) {
+function DrawingStatus({ d }: { d: Drawing }) {
+  const ready = !d.dispatch && d.task_total > 0 && d.task_done === d.task_total
+  if (d.dispatch) return <Pill tone="success">Dispatched</Pill>
+  if (ready) return <Pill tone="signal">Ready to dispatch</Pill>
+  return <Pill tone="info">In production</Pill>
+}
+
+function LineItems({ po, onEdit, onAssign }: { po: PurchaseOrderDetail; onEdit: (d: Drawing) => void; onAssign: (d: Drawing) => void }) {
   const update = useUpdateDrawing()
   const del = useDeleteDrawing()
   const confirm = useConfirm()
   const { can } = useAuth()
-  const ready = !d.dispatch && d.task_total > 0 && d.task_done === d.task_total
+  const priced = po.drawings.some((d) => d.unit_price != null)
+  const linesTotal = po.drawings.reduce((s, d) => s + (d.net_value ?? 0), 0)
   return (
-    <article className="flex flex-col gap-4 rounded-lg border border-rule p-4">
-      <header className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="truncate text-md font-semibold">{d.drawing_name}</h3>
-          <p className="text-sm text-ink-3 tnum">{d.drawing_id}</p>
-        </div>
-        {d.dispatch ? <Pill tone="success">Dispatched</Pill> : ready ? <Pill tone="signal">Ready to dispatch</Pill> : <Pill tone="info">In production</Pill>}
-      </header>
-      <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-ink-2">
-        {d.task_types.length ? (
-          d.task_types.map((t, i) => (
-            <li key={t.task_type_id} className="flex items-center gap-1.5">
-              {i > 0 && <span aria-hidden className="text-ink-3">›</span>}
-              {t.task_type_name}
-            </li>
-          ))
-        ) : (
-          <li className="text-ink-3">No operations listed</li>
-        )}
-      </ol>
-      <Progress done={d.task_done} total={d.task_total} percent={d.progress} />
-      <footer className="mt-auto flex items-center gap-2">
-        {!d.dispatch && can("tasks.manage") && (
-          <Button size="sm" variant="outline" onClick={onAssign}>
-            <Plus /> Assign task
-          </Button>
-        )}
-        {can("drawings.write") && (
-          <Button size="sm" variant={ready ? "default" : "outline"} onClick={() => update.mutate({ id: d.drawing_id, dispatch: !d.dispatch })}>
-            {d.dispatch ? <Undo2 /> : <Truck />}
-            {d.dispatch ? "Undo dispatch" : "Dispatch"}
-          </Button>
-        )}
-        {can("drawings.write") && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button size="icon-sm" variant="ghost" className="ml-auto" aria-label={`More actions for ${d.drawing_id}`}>
-              <MoreHorizontal />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-44">
-            <DropdownMenuItem onClick={onEdit}>
-              <Pencil /> Edit drawing
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              className="text-danger focus:text-danger"
-              onClick={async () => {
-                if (await confirm({ title: `Delete ${d.drawing_id}?`, description: `Its ${d.task_total} tasks are deleted too.`, confirmLabel: "Delete drawing", destructive: true }))
-                  del.mutate(d.drawing_id)
-              }}
-            >
-              <Trash2 /> Delete drawing
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        )}
-      </footer>
-    </article>
+    <Table className="min-w-[980px]">
+      <TableHeader>
+        <TableRow>
+          <TableHead>Item</TableHead>
+          <TableHead>Part</TableHead>
+          <TableHead className="text-right">Qty</TableHead>
+          <TableHead className="text-right">Rate</TableHead>
+          <TableHead className="text-right">Amount</TableHead>
+          <TableHead>Due</TableHead>
+          <TableHead>Operations</TableHead>
+          <TableHead>Tasks</TableHead>
+          <TableHead>Status</TableHead>
+          <TableHead className="text-right">
+            <span className="sr-only">Actions</span>
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {po.drawings.map((d) => {
+          const late = !d.dispatch && daysUntil(d.due_date) < 0
+          return (
+            <TableRow key={d.drawing_id}>
+              <TableCell className="whitespace-nowrap tnum text-ink-3">{d.item_no ?? d.drawing_id}</TableCell>
+              <TableCell>
+                <div className="font-medium">{d.drawing_name}</div>
+                <div className="text-sm text-ink-3 tnum">
+                  {[d.part_number, d.drawing_id, d.hsn_code && `HSN ${d.hsn_code}`].filter(Boolean).join(" · ")}
+                </div>
+              </TableCell>
+              <TableCell className="whitespace-nowrap text-right font-medium tnum">
+                {fmtNumber(d.quantity)} <span className="font-normal text-ink-3">{d.unit}</span>
+              </TableCell>
+              <TableCell className="text-right tnum">{d.unit_price != null ? fmtMoney(d.unit_price) : <Nil />}</TableCell>
+              <TableCell className="text-right font-medium tnum">{d.net_value != null ? fmtMoney(d.net_value) : <Nil />}</TableCell>
+              <TableCell className="whitespace-nowrap">
+                <div>{fmtDate(d.due_date)}</div>
+                {!d.dispatch && <div className={cn("text-sm", late ? "font-medium text-danger" : "text-ink-3")}>{dueLabel(d.due_date)}</div>}
+              </TableCell>
+              <TableCell className="max-w-[200px] text-sm text-ink-2">{d.task_types.map((t) => t.task_type_name).join(" › ") || <Nil>None yet</Nil>}</TableCell>
+              <TableCell>
+                <Progress done={d.task_done} total={d.task_total} percent={d.progress} />
+              </TableCell>
+              <TableCell>
+                <DrawingStatus d={d} />
+              </TableCell>
+              <TableCell className="text-right">
+                <div className="flex items-center justify-end gap-1">
+                  {!d.dispatch && can("tasks.manage") && (
+                    <Button size="sm" variant="ghost" onClick={() => onAssign(d)}>
+                      <Plus /> Task
+                    </Button>
+                  )}
+                  {can("drawings.write") && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button size="icon-sm" variant="ghost" aria-label={`Actions for ${d.drawing_name}`}>
+                          <MoreHorizontal />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-48">
+                        <DropdownMenuItem onClick={() => update.mutate({ id: d.drawing_id, dispatch: !d.dispatch })}>
+                          {d.dispatch ? <Undo2 /> : <Truck />}
+                          {d.dispatch ? "Undo dispatch" : "Mark dispatched"}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => onEdit(d)}>
+                          <Pencil /> Edit line
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          className="text-danger focus:text-danger"
+                          onClick={async () => {
+                            if (await confirm({ title: `Delete ${d.drawing_name}?`, description: `Its ${d.task_total} tasks are deleted too.`, confirmLabel: "Delete line", destructive: true }))
+                              del.mutate(d.drawing_id)
+                          }}
+                        >
+                          <Trash2 /> Delete line
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
+                </div>
+              </TableCell>
+            </TableRow>
+          )
+        })}
+      </TableBody>
+      <TableFooter>
+        <TableRow className="hover:bg-transparent">
+          <TableCell colSpan={2} className="text-ink-3">
+            {po.drawing_count} {po.drawing_count === 1 ? "line" : "lines"}
+          </TableCell>
+          <TableCell className="text-right tnum">{fmtNumber(po.total_quantity)}</TableCell>
+          <TableCell className="text-right text-ink-3">Total</TableCell>
+          <TableCell className="text-right tnum">{priced ? fmtMoney(linesTotal) : <Nil />}</TableCell>
+          <TableCell colSpan={5} />
+        </TableRow>
+      </TableFooter>
+    </Table>
   )
 }
 
@@ -198,7 +247,7 @@ export default function PurchaseOrderDetailPage() {
                 <DropdownMenuItem
                   className="text-danger focus:text-danger"
                   onClick={async () => {
-                    if (await confirm({ title: `Delete ${po.po_id}?`, description: "Its drawings and tasks are deleted too. This cannot be undone.", confirmLabel: "Delete order", destructive: true }))
+                    if (await confirm({ title: `Delete ${po.po_id}?`, description: "Its line items and tasks are deleted too. This cannot be undone.", confirmLabel: "Delete order", destructive: true }))
                       del.mutate(po.po_id, { onSuccess: () => navigate("/purchase") })
                   }}
                 >
@@ -213,16 +262,30 @@ export default function PurchaseOrderDetailPage() {
 
       <Facts
         items={[
-          { label: "Customer", value: po.company_name },
+          {
+            label: "Customer PO",
+            value: po.customer_po_number ?? <Nil>Not recorded</Nil>,
+            hint: po.po_date ? `Dated ${fmtDate(po.po_date)}` : po.company_name,
+          },
           { label: "Deadline", value: fmtDate(po.deadline_date), hint: po.status ? "Order completed" : dueLabel(po.deadline_date), tone: overdue ? "danger" : undefined },
-          { label: "Order value", value: fmtMoney(po.price) },
+          {
+            label: "Order value",
+            value: fmtMoney(po.price),
+            hint: `${fmtNumber(po.total_quantity)} units${po.payment_terms ? ` · ${po.payment_terms}` : ""}`,
+          },
           {
             label: "Progress",
             value: <Progress done={po.task_done} total={po.task_total} percent={po.progress} />,
-            hint: `${po.dispatched_count} of ${po.drawing_count} drawings dispatched`,
+            hint: `${po.dispatched_count} of ${po.drawing_count} lines dispatched`,
           },
         ]}
       />
+
+      {(po.delivery_terms || po.source_file) && (
+        <p className="text-base text-ink-3">
+          {[po.delivery_terms && `Delivery: ${po.delivery_terms}`, po.source_file && `Imported from ${po.source_file}`].filter(Boolean).join(" · ")}
+        </p>
+      )}
 
       {po.notes && (
         <p className="max-w-[75ch] rounded-lg bg-paper-2 px-4 py-3 text-base text-ink-2">
@@ -232,19 +295,19 @@ export default function PurchaseOrderDetailPage() {
       )}
 
       <Section
-        title="Drawings"
-        description={`${po.drawing_count} parts on this order, ${openDrawings} still in production.`}
+        title="Line items"
+        description={`${po.drawing_count} parts, ${fmtNumber(po.total_quantity)} units in all; ${openDrawings} still in production.`}
         actions={
           can("drawings.write") && (
             <Button size="sm" variant="outline" onClick={() => setDrawingDialog({ open: true, drawing: null })}>
-              <Plus /> Add drawing
+              <Plus /> Add line
             </Button>
           )
         }
       >
         {po.drawings.length === 0 ? (
           <Empty
-            title="No drawings on this order"
+            title="No line items on this order"
             description="Add the parts to manufacture so tasks can be assigned to the shop floor."
             action={
               can("drawings.write") && (
@@ -255,19 +318,14 @@ export default function PurchaseOrderDetailPage() {
             }
           />
         ) : (
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {po.drawings.map((d) => (
-              <DrawingCard
-                key={d.drawing_id}
-                d={d}
-                onEdit={() => setDrawingDialog({ open: true, drawing: d })}
-                onAssign={() => {
-                  setTaskDrawing(d.drawing_id)
-                  setTaskOpen(true)
-                }}
-              />
-            ))}
-          </div>
+          <LineItems
+            po={po}
+            onEdit={(d) => setDrawingDialog({ open: true, drawing: d })}
+            onAssign={(d) => {
+              setTaskDrawing(d.drawing_id)
+              setTaskOpen(true)
+            }}
+          />
         )}
       </Section>
 

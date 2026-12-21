@@ -6,6 +6,7 @@ import type {
   Drawing,
   InventoryItem,
   OverviewStats,
+  ParsedPurchaseOrder,
   ProductionStats,
   PurchaseOrder,
   PurchaseOrderDetail,
@@ -71,13 +72,38 @@ export const useUpdateCompany = () =>
   useWrite(({ id, ...b }: Partial<Company> & { id: string }) => api.patch<Company>(`/api/companies/${id}`, b), "Company updated")
 export const useDeleteCompany = () => useWrite((id: string) => api.del(`/api/companies/${id}`), "Company deleted")
 
+export interface LineInput {
+  drawing_name: string
+  task_type_ids: number[]
+  item_no?: string | null
+  part_number?: string | null
+  quantity?: number
+  unit?: string
+  unit_price?: number | null
+  delivery_date?: string | null
+  hsn_code?: string | null
+}
+
 export interface PurchaseOrderInput {
   company_id: string
   deadline_date: string
-  price: number
+  /** omit to use the sum of the line items */
+  price?: number
   notes?: string | null
-  drawings?: { drawing_name: string; task_type_ids: number[] }[]
+  customer_po_number?: string | null
+  po_date?: string | null
+  payment_terms?: string | null
+  delivery_terms?: string | null
+  source_file?: string | null
+  drawings?: LineInput[]
 }
+
+/** Reads a purchase-order PDF; returns a draft and saves nothing. */
+export const useParsePurchaseOrder = () =>
+  useMutation({
+    mutationFn: (file: File) => api.upload<ParsedPurchaseOrder>("/api/purchase-orders/parse", file),
+    onError: (e: Error) => toast({ title: "The PDF could not be read", description: e.message, variant: "destructive" }),
+  })
 export const useCreatePurchaseOrder = () =>
   useWrite((b: PurchaseOrderInput) => api.post<PurchaseOrderDetail>("/api/purchase-orders", b), (po) => `Purchase order ${po.po_id} created`)
 export const useUpdatePurchaseOrder = () =>
@@ -88,10 +114,10 @@ export const useUpdatePurchaseOrder = () =>
 export const useDeletePurchaseOrder = () => useWrite((id: string) => api.del(`/api/purchase-orders/${id}`), "Purchase order deleted")
 
 export const useCreateDrawing = () =>
-  useWrite((b: { po_id: string; drawing_name: string; task_type_ids: number[] }) => api.post<Drawing>("/api/drawings", b), (d) => `Drawing ${d.drawing_id} added`)
+  useWrite((b: LineInput & { po_id: string }) => api.post<Drawing>("/api/drawings", b), (d) => `Drawing ${d.drawing_id} added`)
 export const useUpdateDrawing = () =>
   useWrite(
-    ({ id, ...b }: { id: string; drawing_name?: string; dispatch?: boolean; task_type_ids?: number[] }) => api.patch<Drawing>(`/api/drawings/${id}`, b),
+    ({ id, ...b }: Partial<LineInput> & { id: string; dispatch?: boolean }) => api.patch<Drawing>(`/api/drawings/${id}`, b),
     (d) => (d.dispatch ? `${d.drawing_id} marked as dispatched` : `${d.drawing_id} updated`),
   )
 export const useDeleteDrawing = () => useWrite((id: string) => api.del(`/api/drawings/${id}`), "Drawing deleted")

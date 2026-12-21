@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { Field } from "@/components/common"
-import { isoDate } from "@/lib/format"
+import { fmtMoney, isoDate } from "@/lib/format"
 import {
   useCreateCompany,
   useCreateDrawing,
@@ -123,7 +123,7 @@ export function TaskTypePicker({ value, onChange }: { value: number[]; onChange:
 export function CompanyDialog({ open, onOpenChange, company }: { open: boolean; onOpenChange: (o: boolean) => void; company?: Company | null }) {
   const create = useCreateCompany()
   const update = useUpdateCompany()
-  const [form, setForm] = useState({ company_name: "", contact_person: "", email: "", phone: "", is_active: true })
+  const [form, setForm] = useState({ company_name: "", contact_person: "", email: "", phone: "", gstin: "", is_active: true })
 
   useEffect(() => {
     if (open)
@@ -132,13 +132,14 @@ export function CompanyDialog({ open, onOpenChange, company }: { open: boolean; 
         contact_person: company?.contact_person ?? "",
         email: company?.email ?? "",
         phone: company?.phone ?? "",
+        gstin: company?.gstin ?? "",
         is_active: company?.is_active ?? true,
       })
   }, [open, company])
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value })
   const submit = () => {
-    const body = { ...form, contact_person: form.contact_person || null, email: form.email || null, phone: form.phone || null }
+    const body = { ...form, contact_person: form.contact_person || null, email: form.email || null, phone: form.phone || null, gstin: form.gstin.trim().toUpperCase() || null }
     const opts = { onSuccess: () => onOpenChange(false) }
     if (company) update.mutate({ id: company.company_id, ...body }, opts)
     else create.mutate(body, opts)
@@ -165,9 +166,14 @@ export function CompanyDialog({ open, onOpenChange, company }: { open: boolean; 
           <Input id="c-phone" value={form.phone} onChange={set("phone")} />
         </Field>
       </div>
-      <Field label="Email" htmlFor="c-email">
-        <Input id="c-email" type="email" value={form.email} onChange={set("email")} />
-      </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Email" htmlFor="c-email">
+          <Input id="c-email" type="email" value={form.email} onChange={set("email")} />
+        </Field>
+        <Field label="GSTIN" htmlFor="c-gstin" hint="Used to recognise their purchase orders.">
+          <Input id="c-gstin" value={form.gstin} onChange={set("gstin")} placeholder="27AAAAA0000A1Z5" className="tnum" />
+        </Field>
+      </div>
       <label className="flex items-center gap-3 text-base">
         <Switch checked={form.is_active} onCheckedChange={(v) => setForm({ ...form, is_active: v })} /> Active
       </label>
@@ -189,32 +195,81 @@ export function DrawingDialog({
 }) {
   const create = useCreateDrawing()
   const update = useUpdateDrawing()
-  const [name, setName] = useState("")
+  const empty = { name: "", part: "", item: "", qty: "1", unit: "PC", rate: "", due: "" }
+  const [f, setF] = useState(empty)
   const [types, setTypes] = useState<number[]>([])
   useEffect(() => {
     if (open) {
-      setName(drawing?.drawing_name ?? "")
+      setF(
+        drawing
+          ? {
+              name: drawing.drawing_name,
+              part: drawing.part_number ?? "",
+              item: drawing.item_no ?? "",
+              qty: String(drawing.quantity),
+              unit: drawing.unit,
+              rate: drawing.unit_price != null ? String(drawing.unit_price) : "",
+              due: drawing.delivery_date ?? "",
+            }
+          : empty,
+      )
       setTypes(drawing?.task_types.map((t) => t.task_type_id) ?? [])
     }
-  }, [open, drawing])
+  }, [open, drawing]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value })
   const submit = () => {
+    if (!(Number(f.qty) > 0)) return document.getElementById("d-qty")?.focus()
+    const body = {
+      drawing_name: f.name,
+      task_type_ids: types,
+      part_number: f.part.trim() || null,
+      item_no: f.item.trim() || null,
+      quantity: Number(f.qty),
+      unit: f.unit.trim().toUpperCase() || "PC",
+      unit_price: f.rate === "" ? null : Number(f.rate),
+      delivery_date: f.due || null,
+    }
     const opts = { onSuccess: () => onOpenChange(false) }
-    if (drawing) update.mutate({ id: drawing.drawing_id, drawing_name: name, task_type_ids: types }, opts)
-    else create.mutate({ po_id: poId, drawing_name: name, task_type_ids: types }, opts)
+    if (drawing) update.mutate({ id: drawing.drawing_id, ...body }, opts)
+    else create.mutate({ po_id: poId, ...body }, opts)
   }
+  const amount = (Number(f.qty) || 0) * (Number(f.rate) || 0)
   return (
     <FormDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={drawing ? `Edit ${drawing.drawing_id}` : `Add drawing to ${poId}`}
+      title={drawing ? `Edit ${drawing.drawing_name}` : `Add a line to ${poId}`}
       onSubmit={submit}
-      submitLabel={drawing ? "Save changes" : "Add drawing"}
+      submitLabel={drawing ? "Save changes" : "Add line"}
       busy={create.isPending || update.isPending}
+      wide
     >
-      <Field label="Drawing or part name" required htmlFor="d-name">
-        <Input id="d-name" value={name} onChange={(e) => setName(e.target.value)} required />
-      </Field>
+      <div className="grid gap-4 sm:grid-cols-[1fr_180px_100px]">
+        <Field label="Description" required htmlFor="d-name">
+          <Input id="d-name" value={f.name} onChange={set("name")} required placeholder="Bracket" />
+        </Field>
+        <Field label="Part number" htmlFor="d-part">
+          <Input id="d-part" value={f.part} onChange={set("part")} placeholder="PART-1001" className="tnum" />
+        </Field>
+        <Field label="Item" htmlFor="d-item">
+          <Input id="d-item" value={f.item} onChange={set("item")} placeholder="00010" className="tnum" />
+        </Field>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-4">
+        <Field label="Quantity" required htmlFor="d-qty">
+          <Input id="d-qty" type="number" inputMode="decimal" min="0" step="any" value={f.qty} onChange={set("qty")} required aria-invalid={!(Number(f.qty) > 0)} />
+        </Field>
+        <Field label="Unit" htmlFor="d-unit">
+          <Input id="d-unit" value={f.unit} onChange={set("unit")} />
+        </Field>
+        <Field label="Rate (₹)" htmlFor="d-rate" hint={f.rate ? `Amount ${fmtMoney(amount)}` : undefined}>
+          <Input id="d-rate" type="number" inputMode="decimal" min="0" step="0.01" value={f.rate} onChange={set("rate")} />
+        </Field>
+        <Field label="Delivery date" htmlFor="d-due" hint="Blank uses the order deadline.">
+          <Input id="d-due" type="date" value={f.due} onChange={set("due")} />
+        </Field>
+      </div>
       <Field label="Operations required" hint="The machining steps this part goes through.">
         <TaskTypePicker value={types} onChange={setTypes} />
       </Field>
