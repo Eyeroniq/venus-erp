@@ -191,6 +191,18 @@ function JobCardFormInner({ existing }: { existing?: JobCard }) {
 
   const set = (k: keyof typeof h) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setH({ ...h, [k]: e.target.value })
   const updateRow = (key: number, patch: Partial<Row>) => setRows((cur) => cur.map((r) => (r.key === key ? { ...r, ...patch } : r)))
+  // ticking Needed gives the row the next sequence number; unticking closes the gap
+  const toggleNeeded = (key: number, on: boolean) =>
+    setRows((cur) => {
+      const max = Math.max(0, ...cur.map((r) => Number(r.sequence_no) || 0))
+      const target = cur.find((r) => r.key === key)
+      const removed = Number(target?.sequence_no) || 0
+      return cur.map((r) => {
+        if (r.key === key) return on ? { ...r, required: true, sequence_no: r.sequence_no || String(max + 1) } : { ...r, required: false, done: false, sequence_no: "" }
+        const n = Number(r.sequence_no) || 0
+        return !on && removed && n > removed ? { ...r, sequence_no: String(n - 1) } : r
+      })
+    })
   const moveRow = (i: number, d: -1 | 1) => {
     const j = i + d
     if (j < 0 || j >= rows.length) return
@@ -405,7 +417,7 @@ function JobCardFormInner({ existing }: { existing?: JobCard }) {
                     <TableRow className={cn("hover:bg-transparent", !r.required && !r.done && "opacity-60 focus-within:opacity-100")}>
                       <TableCell className="tnum text-ink-3">{i + 1}</TableCell>
                       <TableCell>
-                        <Checkbox aria-label={`Row ${i + 1} needed for this job`} checked={r.required || r.done} onCheckedChange={(c) => updateRow(r.key, { required: !!c, done: c ? r.done : false })} />
+                        <Checkbox aria-label={`Row ${i + 1} needed for this job`} checked={r.required || r.done} onCheckedChange={(c) => toggleNeeded(r.key, !!c)} />
                       </TableCell>
                       <TableCell>
                         <Input aria-label="Stage" type="number" min="1" max="7" value={r.stage ?? ""} onChange={(e) => updateRow(r.key, { stage: e.target.value ? Number(e.target.value) : null })} className="h-8" title="Process stage that fills this row" />

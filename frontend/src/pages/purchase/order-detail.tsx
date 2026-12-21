@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { Link, useNavigate, useParams } from "react-router-dom"
-import { CheckCircle2, MoreHorizontal, Pencil, Plus, RotateCcw, Trash2, Truck, Undo2 } from "lucide-react"
+import { CheckCircle2, ClipboardCheck, MoreHorizontal, Pencil, Plus, RotateCcw, Trash2, Truck, Undo2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { DatePicker } from "@/components/ui/date-picker"
 import {
@@ -17,6 +17,7 @@ import { Empty, ErrorState, Facts, Field, Nil, Page, PageHeader, Pill, Progress,
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useConfirm } from "@/components/confirm-dialog"
 import { DrawingDialog, FormDialog, TaskDialog } from "@/components/erp-forms"
+import { JobCardRouteDialog } from "@/pages/job-cards/job-card-route-dialog"
 import { TasksTable } from "@/components/tasks-table"
 import { useAuth } from "@/lib/auth"
 import { daysUntil, dueLabel, fmtDate, fmtMoney, fmtNumber, isoDate, toDate } from "@/lib/format"
@@ -63,7 +64,7 @@ function EditOrderDialog({ po, open, onOpenChange }: { po: PurchaseOrderDetail; 
   )
 }
 
-function LineItems({ po, onEdit, onAssign }: { po: PurchaseOrderDetail; onEdit: (d: Drawing) => void; onAssign: (d: Drawing) => void }) {
+function LineItems({ po, onEdit, onJobCard }: { po: PurchaseOrderDetail; onEdit: (d: Drawing) => void; onJobCard: (d: Drawing) => void }) {
   const update = useUpdateDrawing()
   const del = useDeleteDrawing()
   const confirm = useConfirm()
@@ -80,8 +81,7 @@ function LineItems({ po, onEdit, onAssign }: { po: PurchaseOrderDetail; onEdit: 
           <TableHead className="text-right">Rate</TableHead>
           <TableHead className="text-right">Amount</TableHead>
           <TableHead>Due</TableHead>
-          <TableHead>Operations</TableHead>
-          <TableHead>Tasks</TableHead>
+          <TableHead>Job card</TableHead>
           <TableHead>Stage</TableHead>
           <TableHead className="text-right">
             <span className="sr-only">Actions</span>
@@ -109,9 +109,14 @@ function LineItems({ po, onEdit, onAssign }: { po: PurchaseOrderDetail; onEdit: 
                 <div>{fmtDate(d.due_date)}</div>
                 {!d.dispatch && <div className={cn("text-sm", late ? "font-medium text-danger" : "text-ink-3")}>{dueLabel(d.due_date)}</div>}
               </TableCell>
-              <TableCell className="max-w-[200px] text-sm text-ink-2">{d.task_types.map((t) => t.task_type_name).join(" › ") || <Nil>None yet</Nil>}</TableCell>
               <TableCell>
-                <Progress done={d.task_done} total={d.task_total} percent={d.progress} />
+                {d.job_card_id ? (
+                  <Link to={`/job-cards/${d.job_card_id}`} className="block hover:underline">
+                    <Progress done={d.job_card_done} total={d.job_card_required} />
+                  </Link>
+                ) : (
+                  <Nil>Not made yet</Nil>
+                )}
               </TableCell>
               <TableCell>
                 <Link to={`/process?stage=${d.stage}`} className="hover:underline">
@@ -122,10 +127,18 @@ function LineItems({ po, onEdit, onAssign }: { po: PurchaseOrderDetail; onEdit: 
               </TableCell>
               <TableCell className="text-right">
                 <div className="flex items-center justify-end gap-1">
-                  {!d.dispatch && can("tasks.manage") && (
-                    <Button size="sm" variant="ghost" onClick={() => onAssign(d)}>
-                      <Plus /> Task
+                  {can("jobcards.manage") ? (
+                    <Button size="sm" variant={d.job_card_id ? "ghost" : "outline"} onClick={() => onJobCard(d)}>
+                      <ClipboardCheck /> Job card
                     </Button>
+                  ) : (
+                    d.job_card_id && (
+                      <Button size="sm" variant="ghost" asChild>
+                        <Link to={`/job-cards/${d.job_card_id}`}>
+                          <ClipboardCheck /> Job card
+                        </Link>
+                      </Button>
+                    )
                   )}
                   {can("drawings.write") && (
                     <DropdownMenu>
@@ -190,6 +203,7 @@ export default function PurchaseOrderDetailPage() {
   const [drawingDialog, setDrawingDialog] = useState<{ open: boolean; drawing: Drawing | null }>({ open: false, drawing: null })
   const [taskDrawing, setTaskDrawing] = useState<string | undefined>()
   const [taskOpen, setTaskOpen] = useState(false)
+  const [routeLine, setRouteLine] = useState<Drawing | null>(null)
 
   if (isLoading)
     return (
@@ -318,10 +332,7 @@ export default function PurchaseOrderDetailPage() {
           <LineItems
             po={po}
             onEdit={(d) => setDrawingDialog({ open: true, drawing: d })}
-            onAssign={(d) => {
-              setTaskDrawing(d.drawing_id)
-              setTaskOpen(true)
-            }}
+            onJobCard={(d) => setRouteLine(d)}
           />
         )}
       </Section>
@@ -354,6 +365,7 @@ export default function PurchaseOrderDetailPage() {
       <EditOrderDialog po={po} open={editOpen} onOpenChange={setEditOpen} />
       <DrawingDialog open={drawingDialog.open} onOpenChange={(o) => setDrawingDialog({ ...drawingDialog, open: o })} poId={po.po_id} drawing={drawingDialog.drawing} />
       <TaskDialog open={taskOpen} onOpenChange={setTaskOpen} poId={po.po_id} drawingId={taskDrawing} />
+      <JobCardRouteDialog line={routeLine} customerPo={po.customer_po_number} open={!!routeLine} onOpenChange={(o) => !o && setRouteLine(null)} />
     </Page>
   )
 }

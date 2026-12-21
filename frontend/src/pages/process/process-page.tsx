@@ -22,6 +22,7 @@ import { daysUntil, dueLabel, fmtDate, fmtDateTime, fmtNumber } from "@/lib/form
 import { useDrawings, useJobCard, useJobCardProgress, useMoveStage, usePurchaseOrders, useStageHistory, type JobCardProgress } from "@/lib/queries"
 import { SURFACE_TREATMENTS, type Drawing, type JobCard, type JobCardOperation } from "@/lib/types"
 import { cn } from "@/lib/utils"
+import { JobCardRouteDialog } from "@/pages/job-cards/job-card-route-dialog"
 
 export const STAGES: { n: number; name: string; short: string; hint: string }[] = [
   { n: 1, name: "Cutting", short: "Cutting", hint: "Check the raw material and cut it to size." },
@@ -333,13 +334,9 @@ function StageDialog({ job, onClose }: { job: Drawing | null; onClose: () => voi
         <div className="rounded-lg bg-warning-soft px-4 py-3 text-base text-warning">
           <p className="font-medium">This job has no job card yet.</p>
           <p className="text-sm">
-            Create it first: tick the processes this job needs and enter the required dimensions. The job can leave cutting once it has one.
+            Create it first by clicking the processes in the order the job goes through them. The job can leave cutting once it has one.
           </p>
-          {can("jobcards.manage") && (
-            <Button size="sm" variant="outline" className="mt-2" asChild>
-              <Link to={`/job-cards/new?drawing=${job.drawing_id}`}>Create job card for {jobName(job)}</Link>
-            </Button>
-          )}
+          <p className="mt-1 text-sm">Use Create in the Job card column, or Job card on the order page.</p>
         </div>
       ) : card.isLoading ? (
         <Loading rows={3} />
@@ -507,6 +504,7 @@ export default function ProcessPage() {
   const move = useMoveStage()
   const [working, setWorking] = useState<Drawing | null>(null)
   const [history, setHistory] = useState<Drawing | null>(null)
+  const [routeLine, setRouteLine] = useState<Drawing | null>(null)
 
   const counts = useMemo(() => {
     const c: Record<number, number> = {}
@@ -570,10 +568,8 @@ export default function ProcessPage() {
                         <Progress done={d.job_card_done} total={d.job_card_required} />
                       </Link>
                     ) : can("jobcards.manage") ? (
-                      <Button size="sm" variant="ghost" asChild>
-                        <Link to={`/job-cards/new?drawing=${d.drawing_id}`}>
-                          <Plus /> Create
-                        </Link>
+                      <Button size="sm" variant="ghost" onClick={() => setRouteLine(d)}>
+                        <Plus /> Create
                       </Button>
                     ) : (
                       <Nil>None yet</Nil>
@@ -672,6 +668,7 @@ export default function ProcessPage() {
       </Tabs>
       <StageDialog job={working} onClose={() => setWorking(null)} />
       <HistoryDialog job={history} onClose={() => setHistory(null)} />
+      <JobCardRouteDialog line={routeLine} customerPo={routeLine ? customerPo(routeLine.po_id) : null} open={!!routeLine} onOpenChange={(o) => !o && setRouteLine(null)} />
     </Page>
   )
 }
