@@ -355,7 +355,7 @@ function JobCardFormInner({ existing }: { existing?: JobCard }) {
         <FormSection title="Part" description="Header of the job card.">
           <div className="grid gap-4 sm:grid-cols-[1fr_1fr_100px]">
             <Field label="Part / drawing number" htmlFor="jc-dwg" required hint="The card's name in every list.">
-              <Input id="jc-dwg" value={h.drawing_number} onChange={set("drawing_number")} placeholder="8-101-870-035" className="tnum" required />
+              <Input id="jc-dwg" value={h.drawing_number} onChange={set("drawing_number")} placeholder="DWG-1001" className="tnum" required />
             </Field>
             <Field label="Part name" htmlFor="jc-part">
               <Input id="jc-part" value={h.part_name} onChange={set("part_name")} placeholder="Swivel head" />
