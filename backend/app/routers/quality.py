@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, selectinload
 from app import schemas
 from app.database import get_db
 from app.models import Drawing, QualityIssue, Task, User
-from app.security import get_current_user, require
+from app.security import get_current_user, require, require_any
 from app.serializers import issue_out
 
 router = APIRouter(prefix="/api/quality-issues", tags=["quality"])
@@ -22,7 +22,7 @@ def _load(db: Session, issue_id: str) -> QualityIssue:
     return q
 
 
-@router.get("", response_model=list[schemas.QualityIssueOut], dependencies=[Depends(get_current_user)])
+@router.get("", response_model=list[schemas.QualityIssueOut], dependencies=[Depends(require("quality.view"))])
 def list_issues(status: str | None = None, db: Session = Depends(get_db)):
     q = select(QualityIssue).options(*LOAD).order_by(QualityIssue.created_at.desc(), QualityIssue.issue_id.desc())
     if status:

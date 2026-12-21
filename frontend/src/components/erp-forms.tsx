@@ -13,6 +13,7 @@ import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { Field } from "@/components/common"
 import { fmtMoney, isoDate } from "@/lib/format"
+import { cn } from "@/lib/utils"
 import {
   useCreateCompany,
   useCreateDrawing,
@@ -38,6 +39,7 @@ export function FormDialog({
   busy,
   children,
   wide,
+  xl,
   destructive,
 }: {
   open: boolean
@@ -49,23 +51,25 @@ export function FormDialog({
   busy?: boolean
   children: ReactNode
   wide?: boolean
+  /** very wide, for tables such as job card rows */
+  xl?: boolean
   destructive?: boolean
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={wide ? "sm:max-w-2xl" : "sm:max-w-lg"}>
+      <DialogContent className={cn("max-h-[92dvh] overflow-y-auto", xl ? "sm:max-w-6xl" : wide ? "sm:max-w-2xl" : "sm:max-w-lg")}>
         <form
           onSubmit={(e: FormEvent) => {
             e.preventDefault()
             onSubmit()
           }}
-          className="space-y-5"
+          className="min-w-0 space-y-5"
         >
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
             {description && <DialogDescription>{description}</DialogDescription>}
           </DialogHeader>
-          <div className="space-y-4">{children}</div>
+          <div className="min-w-0 space-y-4">{children}</div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
@@ -249,7 +253,7 @@ export function DrawingDialog({
         <Field label="Description" required htmlFor="d-name">
           <Input id="d-name" value={f.name} onChange={set("name")} required placeholder="Bracket" />
         </Field>
-        <Field label="Part number" htmlFor="d-part">
+        <Field label="Drawing no." htmlFor="d-part">
           <Input id="d-part" value={f.part} onChange={set("part")} placeholder="PART-1001" className="tnum" />
         </Field>
         <Field label="Item" htmlFor="d-item">

@@ -19,6 +19,14 @@ export interface User {
 }
 
 export type Permission =
+  | "dashboard.view"
+  | "orders.view"
+  | "process.view"
+  | "production.view"
+  | "quality.view"
+  | "inventory.view"
+  | "employees.view"
+  | "jobcards.view"
   | "companies.write"
   | "companies.delete"
   | "orders.write"
@@ -93,6 +101,10 @@ export interface Drawing {
   /** what was recorded at each finished stage, keyed by stage number */
   stage_details: Record<string, Record<string, unknown>>
   stage_updated_at: string
+  job_card_id: string | null
+  /** rows the job needs on its card, and how many are done */
+  job_card_required: number
+  job_card_done: number
 }
 
 export interface StageHistory {
@@ -283,6 +295,8 @@ export interface Process {
   sort_order: number
   is_active: boolean
   operator_count: number
+  /** shop-floor stage that fills this row on job cards */
+  stage: number | null
 }
 
 export interface JobCardOperation {
@@ -302,6 +316,10 @@ export interface JobCardOperation {
   qty_rework: number | null
   qty_rejected: number | null
   remarks: string | null
+  stage: number | null
+  /** the job needs this row (ticked when the card is made) */
+  required: boolean
+  done: boolean
 }
 
 export interface JobCardSummary {

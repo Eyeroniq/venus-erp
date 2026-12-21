@@ -1,5 +1,5 @@
 import re
-from datetime import datetime
+from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy import select
@@ -7,9 +7,9 @@ from sqlalchemy.orm import Session, selectinload
 
 from app import schemas
 from app.database import get_db
-from app.models import Company, Drawing, DrawingStageHistory, PurchaseOrder, TaskGroup, User
+from app.models import Company, Drawing, DrawingStageHistory, JobCard, PurchaseOrder, TaskGroup, User
 from app.po_parser import parse_pdf
-from app.security import forbidden, get_current_user, has_permission, require
+from app.security import forbidden, get_current_user, has_permission, require, require_any
 from app.serializers import drawing_out, po_detail, po_out
 
 router = APIRouter(prefix="/api", tags=["purchase orders"], dependencies=[Depends(get_current_user)])
@@ -19,8 +19,10 @@ PO_LOAD = (
     selectinload(PurchaseOrder.drawings).selectinload(Drawing.tasks),
     selectinload(PurchaseOrder.drawings).selectinload(Drawing.task_types),
     selectinload(PurchaseOrder.drawings).selectinload(Drawing.company),
+    selectinload(PurchaseOrder.drawings).selectinload(Drawing.job_card).selectinload(JobCard.operations),
 )
 DRAWING_LOAD = (
+    selectinload(Drawing.job_card).selectinload(JobCard.operations),
     selectinload(Drawing.company),
     selectinload(Drawing.purchase_order),
     selectinload(Drawing.tasks),
@@ -127,7 +129,7 @@ async def parse_purchase_order(file: UploadFile = File(...), db: Session = Depen
     )
 
 
-@router.get("/purchase-orders", response_model=list[schemas.PurchaseOrderOut])
+@router.get("/purchase-orders", response_model=list[schemas.PurchaseOrderOut], dependencies=[Depends(require("orders.view"))])
 def list_purchase_orders(status: bool | None = None, company_id: str | None = None, db: Session = Depends(get_db)):
     q = select(PurchaseOrder).options(*PO_LOAD).order_by(PurchaseOrder.created_at.desc(), PurchaseOrder.po_id.desc())
     if status is not None:
@@ -137,7 +139,7 @@ def list_purchase_orders(status: bool | None = None, company_id: str | None = No
     return [po_out(po) for po in db.scalars(q)]
 
 
-@router.get("/purchase-orders/{po_id}", response_model=schemas.PurchaseOrderDetail)
+@router.get("/purchase-orders/{po_id}", response_model=schemas.PurchaseOrderDetail, dependencies=[Depends(require("orders.view"))])
 def get_purchase_order(po_id: str, db: Session = Depends(get_db)):
     return po_detail(_load_po(db, po_id))
 
@@ -201,7 +203,7 @@ def delete_purchase_order(po_id: str, db: Session = Depends(get_db)):
 
 
 # ---------------- drawings ----------------
-@router.get("/drawings", response_model=list[schemas.DrawingOut])
+@router.get("/drawings", response_model=list[schemas.DrawingOut], dependencies=[Depends(require_any("process.view", "orders.view", "production.view"))])
 def list_drawings(po_id: str | None = None, dispatch: bool | None = None, stage: int | None = None, db: Session = Depends(get_db)):
     q = select(Drawing).options(*DRAWING_LOAD).order_by(Drawing.drawing_id)
     if stage is not None:
@@ -211,6 +213,14 @@ def list_drawings(po_id: str | None = None, dispatch: bool | None = None, stage:
     if dispatch is not None:
         q = q.where(Drawing.dispatch.is_(dispatch))
     return [drawing_out(d) for d in db.scalars(q)]
+
+
+@router.get("/drawings/{drawing_id}", response_model=schemas.DrawingOut, dependencies=[Depends(require_any("process.view", "orders.view", "production.view"))])
+def get_drawing(drawing_id: str, db: Session = Depends(get_db)):
+    d = db.scalar(select(Drawing).options(*DRAWING_LOAD).where(Drawing.drawing_id == drawing_id))
+    if not d:
+        raise HTTPException(404, "Drawing not found")
+    return drawing_out(d)
 
 
 @router.post("/drawings", response_model=schemas.DrawingOut, status_code=201, dependencies=[Depends(require("drawings.write"))])
@@ -277,6 +287,18 @@ def move_stage(drawing_id: str, body: schemas.StageMove, db: Session = Depends(g
     if drawing.stage == 7 and body.to_stage == 8 and body.details.get("qc_result") not in ("Pass", "Accepted with deviation"):
         raise HTTPException(422, "Record a passing quality check before dispatch.")
 
+    jc = drawing.job_card
+    if body.to_stage > drawing.stage:
+        if drawing.stage == 1 and not jc:
+            raise HTTPException(422, "Create the job card for this job before it leaves cutting.")
+        if jc and not body.skipped:
+            open_rows = [o for o in jc.operations if o.required and not o.done and o.stage == drawing.stage]
+            if open_rows:
+                names = ", ".join(f"{o.sr_no}. {o.process_name}" for o in open_rows[:4])
+                raise HTTPException(422, f"Tick the job card rows done for this stage first: {names}.")
+    if jc and body.to_stage == 8 and not jc.completion_date:
+        jc.completion_date = date.today()
+
     from_stage = drawing.stage
     details = {**body.details, **({"skipped": True} if body.skipped else {})}
     if body.to_stage > from_stage:  # moving forward records what happened at the stage left
@@ -291,7 +313,7 @@ def move_stage(drawing_id: str, body: schemas.StageMove, db: Session = Depends(g
     return drawing_out(db.scalar(select(Drawing).options(*DRAWING_LOAD).where(Drawing.drawing_id == drawing_id)))
 
 
-@router.get("/drawings/{drawing_id}/stage-history", response_model=list[schemas.StageHistoryOut])
+@router.get("/drawings/{drawing_id}/stage-history", response_model=list[schemas.StageHistoryOut], dependencies=[Depends(require_any("process.view", "orders.view", "production.view"))])
 def stage_history(drawing_id: str, db: Session = Depends(get_db)):
     rows = db.scalars(
         select(DrawingStageHistory).options(selectinload(DrawingStageHistory.user))

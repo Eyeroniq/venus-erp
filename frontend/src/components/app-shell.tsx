@@ -54,7 +54,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { api } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { initials } from "@/lib/format"
-import type { Drawing, InventoryItem, JobCardSummary, PurchaseOrder, User } from "@/lib/types"
+import type { Drawing, InventoryItem, JobCardSummary, Permission, PurchaseOrder, User } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 // ------------------------------------------------------------------ navigation model
@@ -64,40 +64,48 @@ interface NavEntry {
   icon: ElementType
   soon?: boolean
   exact?: boolean
+  /** the page is shown only to groups holding this permission */
+  perm?: Permission
 }
 
 const NAV: { label: string; items: NavEntry[] }[] = [
-  { label: "Overview", items: [{ to: "/", label: "Dashboard", icon: LayoutDashboard, exact: true }] },
+  { label: "Overview", items: [{ to: "/", label: "Dashboard", icon: LayoutDashboard, exact: true, perm: "dashboard.view" }] },
   {
     label: "Operations",
     items: [
-      { to: "/purchase", label: "Purchase orders", icon: ShoppingCart },
-      { to: "/process", label: "Process", icon: Workflow },
-      { to: "/production", label: "Production", icon: Factory },
-      { to: "/job-cards", label: "Job cards", icon: ClipboardCheck },
-      { to: "/quality", label: "Quality", icon: ShieldCheck },
-      { to: "/inventory", label: "Inventory", icon: Boxes },
+      { to: "/purchase", label: "Purchase orders", icon: ShoppingCart, perm: "orders.view" },
+      { to: "/process", label: "Process", icon: Workflow, perm: "process.view" },
+      { to: "/production", label: "Production", icon: Factory, perm: "production.view" },
+      { to: "/job-cards", label: "Job cards", icon: ClipboardCheck, perm: "jobcards.view" },
+      { to: "/quality", label: "Quality", icon: ShieldCheck, perm: "quality.view" },
+      { to: "/inventory", label: "Inventory", icon: Boxes, perm: "inventory.view" },
     ],
   },
   {
     label: "People",
     items: [
-      { to: "/worker", label: "Shop floor", icon: HardHat },
-      { to: "/hr", label: "Employees", icon: Users },
+      { to: "/worker", label: "My work", icon: HardHat },
+      { to: "/hr", label: "Employees", icon: Users, perm: "employees.view" },
     ],
   },
   {
     label: "Finance and reports",
     items: [
-      { to: "/accounts", label: "Accounts", icon: Wallet, soon: true },
-      { to: "/reports/financial", label: "Financial reports", icon: BarChart3, soon: true },
-      { to: "/reports/inventory", label: "Inventory reports", icon: ClipboardList, soon: true },
-      { to: "/reports/production", label: "Production reports", icon: FileText, soon: true },
+      { to: "/accounts", label: "Accounts", icon: Wallet, soon: true, perm: "dashboard.view" },
+      { to: "/reports/financial", label: "Financial reports", icon: BarChart3, soon: true, perm: "dashboard.view" },
+      { to: "/reports/inventory", label: "Inventory reports", icon: ClipboardList, soon: true, perm: "inventory.view" },
+      { to: "/reports/production", label: "Production reports", icon: FileText, soon: true, perm: "production.view" },
     ],
   },
-  { label: "System", items: [{ to: "/admin", label: "Settings", icon: Settings2 }] },
+  { label: "System", items: [{ to: "/admin", label: "Settings", icon: Settings2, perm: "settings.manage" }] },
 ]
 const ALL_NAV = NAV.flatMap((g) => g.items)
+const visibleNav = (can: (p: Permission) => boolean) =>
+  NAV.map((g) => ({ ...g, items: g.items.filter((i) => !i.perm || can(i.perm)) })).filter((g) => g.items.length)
+
+/** first page a user may open: the dashboard if they can see it, else their work */
+export const homeFor = (can: (p: Permission) => boolean) =>
+  can("dashboard.view") ? "/" : can("process.view") ? "/process" : "/worker"
 
 function crumbsFor(pathname: string): { label: string; to?: string }[] {
   if (pathname === "/") return [{ label: "Dashboard" }]
@@ -188,6 +196,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 // ------------------------------------------------------------------ sidebar
 function SidebarContent({ collapsed }: { collapsed: boolean }) {
   const { pathname } = useLocation()
+  const { can } = useAuth()
   return (
     <div className="flex h-full flex-col">
       <Link to="/" className={cn("flex h-14 shrink-0 items-center gap-2.5 border-b border-rule", collapsed ? "justify-center px-0" : "px-4")}>
@@ -201,7 +210,7 @@ function SidebarContent({ collapsed }: { collapsed: boolean }) {
       </Link>
 
       <nav className="flex-1 space-y-5 overflow-y-auto px-2.5 py-4" aria-label="Main">
-        {NAV.map((group) => (
+        {visibleNav(can).map((group) => (
           <div key={group.label}>
             {!collapsed && <div className="mb-1 px-2 text-sm font-medium text-ink-3">{group.label}</div>}
             <ul className="space-y-0.5">
@@ -361,11 +370,11 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
 function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const navigate = useNavigate()
   const { can } = useAuth()
-  const orders = useQuery({ queryKey: ["purchase-orders", undefined], queryFn: () => api.get<PurchaseOrder[]>("/api/purchase-orders"), enabled: open })
-  const drawings = useQuery({ queryKey: ["drawings", {}], queryFn: () => api.get<Drawing[]>("/api/drawings"), enabled: open })
-  const items = useQuery({ queryKey: ["inventory", {}], queryFn: () => api.get<InventoryItem[]>("/api/inventory"), enabled: open })
-  const people = useQuery({ queryKey: ["users", undefined], queryFn: () => api.get<User[]>("/api/users"), enabled: open })
-  const cards = useQuery({ queryKey: ["job-cards"], queryFn: () => api.get<JobCardSummary[]>("/api/job-cards"), enabled: open })
+  const orders = useQuery({ queryKey: ["purchase-orders", undefined], queryFn: () => api.get<PurchaseOrder[]>("/api/purchase-orders"), enabled: open && can("orders.view") })
+  const drawings = useQuery({ queryKey: ["drawings", {}], queryFn: () => api.get<Drawing[]>("/api/drawings"), enabled: open && can("process.view") })
+  const items = useQuery({ queryKey: ["inventory", {}], queryFn: () => api.get<InventoryItem[]>("/api/inventory"), enabled: open && can("inventory.view") })
+  const people = useQuery({ queryKey: ["users", undefined], queryFn: () => api.get<User[]>("/api/users"), enabled: open && can("employees.view") })
+  const cards = useQuery({ queryKey: ["job-cards"], queryFn: () => api.get<JobCardSummary[]>("/api/job-cards"), enabled: open && can("jobcards.view") })
 
   const go = (to: string) => {
     onOpenChange(false)
@@ -402,7 +411,7 @@ function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (
           </CommandGroup>
         )}
         <CommandGroup heading="Go to">
-          {ALL_NAV.map((n) => (
+          {ALL_NAV.filter((n) => !n.perm || can(n.perm)).map((n) => (
             <CommandItem key={n.to} value={`page ${n.label}`} onSelect={() => go(n.to)}>
               <n.icon /> {n.label}
               {n.soon && <CommandShortcut>Soon</CommandShortcut>}

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, selectinload, undefer
 from app import schemas
 from app.database import get_db
 from app.models import Company, Drawing, JobCard, JobCardOperation, Process, PurchaseOrder, User, user_processes
-from app.security import forbidden, get_current_user, has_permission, require
+from app.security import forbidden, get_current_user, has_permission, require, require_any
 
 router = APIRouter(prefix="/api", tags=["job cards"], dependencies=[Depends(get_current_user)])
 
@@ -53,7 +53,7 @@ def create_process(body: schemas.ProcessIn, db: Session = Depends(get_db)):
             return _process_out(db, [existing])[0]
         raise HTTPException(409, f"{machine}: {process} is already in the list.")
     last = db.scalar(select(func.max(Process.sort_order))) or 0
-    p = Process(machine_name=machine, process_name=process, sort_order=last + 1)
+    p = Process(machine_name=machine, process_name=process, sort_order=last + 1, stage=body.stage)
     db.add(p)
     db.commit()
     db.refresh(p)
@@ -87,12 +87,10 @@ def delete_process(process_id: int, db: Session = Depends(get_db)):
 
 
 # ------------------------------------------------------------------ job cards
-def _is_done(op: JobCardOperation) -> bool:
-    return bool(op.operator_name or op.operator_id) and op.qty_inspected is not None
-
-
 def _summary(jc: JobCard) -> dict:
-    done = sum(1 for o in jc.operations if _is_done(o))
+    # progress counts the rows this job needs (ticked when the card was made)
+    needed = [o for o in jc.operations if o.required]
+    done = sum(1 for o in needed if o.done)
     return dict(
         job_card_id=jc.job_card_id,
         drawing_number=jc.drawing_number,
@@ -104,7 +102,7 @@ def _summary(jc: JobCard) -> dict:
         start_date=jc.start_date,
         completion_date=jc.completion_date,
         status="Completed" if jc.completion_date else ("In progress" if done else "Not started"),
-        operation_count=len(jc.operations),
+        operation_count=len(needed),
         operations_done=done,
         has_drawing=jc.drawing_file_name is not None,
         drawing_file_name=jc.drawing_file_name,
@@ -137,6 +135,9 @@ def _detail(jc: JobCard) -> schemas.JobCardOut:
             qty_rework=_f(o.qty_rework),
             qty_rejected=_f(o.qty_rejected),
             remarks=o.remarks,
+            stage=o.stage,
+            required=o.required,
+            done=o.done,
         )
         for o in jc.operations
     ]
@@ -158,6 +159,7 @@ def _load(db: Session, job_card_id: str) -> JobCard:
 
 def _set_operations(db: Session, jc: JobCard, ops: list[schemas.JobCardOperationIn]) -> None:
     operators = {u.user_id: u for u in db.scalars(select(User).where(User.user_id.in_([o.operator_id for o in ops if o.operator_id])))}
+    stages = dict(db.execute(select(Process.process_id, Process.stage)).all())
     jc.operations.clear()
     db.flush()
     for i, o in enumerate(ops, start=1):
@@ -167,6 +169,10 @@ def _set_operations(db: Session, jc: JobCard, ops: list[schemas.JobCardOperation
         if o.operator_id:
             u = operators[o.operator_id]
             data["operator_name"] = u.full_name or u.username
+        if data.get("stage") is None and o.process_id:
+            data["stage"] = stages.get(o.process_id)
+        if data["done"]:
+            data["required"] = True
         jc.operations.append(JobCardOperation(sr_no=i, **data))
 
 
@@ -177,12 +183,23 @@ def _check_links(db: Session, data: dict) -> None:
         raise HTTPException(422, "Unknown purchase order")
     if data.get("drawing_id") and not db.get(Drawing, data["drawing_id"]):
         raise HTTPException(422, "Unknown drawing")
+
     unknown = set(data.get("surface_treatments") or []) - set(schemas.SURFACE_TREATMENTS)
     if unknown:
         raise HTTPException(422, f"Unknown surface treatment: {', '.join(sorted(unknown))}")
 
 
-@router.get("/job-cards", response_model=list[schemas.JobCardSummary])
+def _check_one_per_line(db: Session, drawing_id: str | None, exclude: str | None = None) -> None:
+    if not drawing_id:
+        return
+    q = select(JobCard.job_card_id).where(JobCard.drawing_id == drawing_id)
+    if exclude:
+        q = q.where(JobCard.job_card_id != exclude)
+    if other := db.scalar(q):
+        raise HTTPException(409, f"This order line already has job card {other}.")
+
+
+@router.get("/job-cards", response_model=list[schemas.JobCardSummary], dependencies=[Depends(require("jobcards.view"))])
 def list_job_cards(db: Session = Depends(get_db)):
     q = select(JobCard).options(*LOAD).order_by(JobCard.created_at.desc(), JobCard.job_card_id.desc())
     return [schemas.JobCardSummary(**_summary(jc)) for jc in db.scalars(q)]
@@ -193,7 +210,7 @@ def surface_treatments():
     return schemas.SURFACE_TREATMENTS
 
 
-@router.get("/job-cards/{job_card_id}", response_model=schemas.JobCardOut)
+@router.get("/job-cards/{job_card_id}", response_model=schemas.JobCardOut, dependencies=[Depends(require("jobcards.view"))])
 def get_job_card(job_card_id: str, db: Session = Depends(get_db)):
     return _detail(_load(db, job_card_id))
 
@@ -202,6 +219,7 @@ def get_job_card(job_card_id: str, db: Session = Depends(get_db)):
 def create_job_card(body: schemas.JobCardCreate, db: Session = Depends(get_db), current: User = Depends(require("jobcards.manage"))):
     data = body.model_dump(exclude={"operations"})
     _check_links(db, data)
+    _check_one_per_line(db, data.get("drawing_id"))
     data["drawing_number"] = data["drawing_number"].strip()
     jc = JobCard(**data, created_by=current.user_id)
     db.add(jc)
@@ -216,6 +234,8 @@ def update_job_card(job_card_id: str, body: schemas.JobCardUpdate, db: Session =
     jc = _load(db, job_card_id)
     data = body.model_dump(exclude_unset=True, exclude={"operations"})
     _check_links(db, data)
+    if "drawing_id" in data:
+        _check_one_per_line(db, data["drawing_id"], exclude=job_card_id)
     for k, v in data.items():
         setattr(jc, k, v)
     if body.operations is not None:
@@ -258,7 +278,7 @@ def remove_drawing(job_card_id: str, db: Session = Depends(get_db)):
     return _detail(_load(db, job_card_id))
 
 
-@router.get("/job-cards/{job_card_id}/drawing")
+@router.get("/job-cards/{job_card_id}/drawing", dependencies=[Depends(require("jobcards.view"))])
 def get_drawing(job_card_id: str, db: Session = Depends(get_db)):
     jc = db.scalar(select(JobCard).options(undefer(JobCard.drawing_file)).where(JobCard.job_card_id == job_card_id))
     if not jc:
@@ -271,3 +291,33 @@ def get_drawing(job_card_id: str, db: Session = Depends(get_db)):
         media_type=jc.drawing_file_type or "application/pdf",
         headers={"Content-Disposition": f'inline; filename="{name}"', "Cache-Control": "private, max-age=300"},
     )
+
+
+@router.post("/job-cards/{job_card_id}/progress", response_model=schemas.JobCardOut)
+def record_progress(job_card_id: str, body: schemas.JobCardProgressIn, db: Session = Depends(get_db), current: User = Depends(get_current_user)):
+    """Fill in rows (and the sign-off) as the job goes through a stage on the Process tab."""
+    supervisor = any(has_permission(current, p) for p in ("jobcards.manage", "drawings.write", "tasks.inspect"))
+    qualified = {p.process_id for p in current.processes}
+    if not supervisor and not qualified:
+        raise forbidden(current, "drawings.write")
+    jc = _load(db, job_card_id)
+    by_id = {o.operation_id: o for o in jc.operations}
+    header = body.model_dump(exclude_unset=True, exclude={"operations"})
+    if header and not supervisor:
+        raise HTTPException(403, "Only supervisors and QA sign off the job card.")
+    for patch in body.operations:
+        op = by_id.get(patch.operation_id)
+        if not op:
+            raise HTTPException(422, f"Row {patch.operation_id} is not on this job card")
+        if not supervisor and op.process_id not in qualified:
+            raise HTTPException(403, f"You are not assigned to {op.machine_name}: {op.process_name}. Ask an admin to add it to your operations.")
+        for k, v in patch.model_dump(exclude_unset=True, exclude={"operation_id"}).items():
+            setattr(op, k, v)
+        if op.done:
+            op.required = True
+    _check_links(db, header)
+    for k, v in header.items():
+        setattr(jc, k, v)
+    db.commit()
+    db.expire_all()
+    return _detail(_load(db, job_card_id))

@@ -155,7 +155,7 @@ export default function CreatePurchaseOrderPage() {
   const priced = rows.some((r) => r.unit_price !== "")
   const linesTotal = rows.reduce((s, r) => s + amount(r), 0)
   const totalQty = rows.reduce((s, r) => s + (Number(r.quantity) || 0), 0)
-  const updateRow = (key: number, patch: Partial<Row>) => setRows(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)))
+  const updateRow = (key: number, patch: Partial<Row>) => setRows((cur) => cur.map((r) => (r.key === key ? { ...r, ...patch } : r)))
 
   const applyParsed = (p: ParsedPurchaseOrder) => {
     setParsed(p)
@@ -349,7 +349,7 @@ export default function CreatePurchaseOrderPage() {
             <TableHeader>
               <TableRow>
                 <TableHead className="w-[92px]">Item</TableHead>
-                <TableHead className="w-[150px]">Part number</TableHead>
+                <TableHead className="w-[150px]">Drawing no.</TableHead>
                 <TableHead className="w-auto min-w-[220px]">Description</TableHead>
                 <TableHead className="w-[84px] text-right">Qty</TableHead>
                 <TableHead className="w-[68px]">Unit</TableHead>
@@ -369,7 +369,7 @@ export default function CreatePurchaseOrderPage() {
                     <Input aria-label="Item number" value={r.item_no} onChange={(e) => updateRow(r.key, { item_no: e.target.value })} className="h-8 tnum" />
                   </TableCell>
                   <TableCell>
-                    <Input aria-label="Part number" value={r.part_number} onChange={(e) => updateRow(r.key, { part_number: e.target.value })} placeholder="PART-1001" className="h-8 tnum" />
+                    <Input aria-label="Drawing number" value={r.part_number} onChange={(e) => updateRow(r.key, { part_number: e.target.value })} placeholder="PART-1001" className="h-8 tnum" />
                   </TableCell>
                   <TableCell>
                     <Input aria-label="Description" value={r.drawing_name} onChange={(e) => updateRow(r.key, { drawing_name: e.target.value })} placeholder="Bracket" className="h-8" />

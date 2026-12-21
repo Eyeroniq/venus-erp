@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app import schemas
 from app.database import get_db
 from app.models import InventoryItem, TaskMaterial
-from app.security import get_current_user, require
+from app.security import get_current_user, require, require_any
 from app.serializers import inventory_out
 
 router = APIRouter(prefix="/api/inventory", tags=["inventory"], dependencies=[Depends(get_current_user)])
@@ -20,7 +20,7 @@ def _get(db: Session, material_id: str) -> InventoryItem:
     return item
 
 
-@router.get("", response_model=list[schemas.InventoryOut])
+@router.get("", response_model=list[schemas.InventoryOut], dependencies=[Depends(require_any("inventory.view", "tasks.manage"))])
 def list_inventory(category: str | None = None, low_stock: bool = False, db: Session = Depends(get_db)):
     q = select(InventoryItem).order_by(InventoryItem.material_id)
     if category:
@@ -30,7 +30,7 @@ def list_inventory(category: str | None = None, low_stock: bool = False, db: Ses
     return [inventory_out(i) for i in db.scalars(q)]
 
 
-@router.get("/{material_id}", response_model=schemas.InventoryOut)
+@router.get("/{material_id}", response_model=schemas.InventoryOut, dependencies=[Depends(require_any("inventory.view", "tasks.manage"))])
 def get_item(material_id: str, db: Session = Depends(get_db)):
     return inventory_out(_get(db, material_id))
 

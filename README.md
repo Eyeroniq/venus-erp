@@ -107,21 +107,29 @@ PDFs without a text layer are reported so the order can be typed in.
 
 ## Roles and permissions
 
-Every signed-in user can view everything, report a quality issue, edit their own profile and mark **their own**
-tasks done. Everything else depends on the user's group (`backend/app/security.py`, `ROLE_PERMISSIONS`):
+Access is strictly by group (`backend/app/security.py`, `ROLE_PERMISSIONS`). The API refuses anything outside a
+user's group (403 with a reason) and the menu only shows their pages; `GET /api/auth/me` returns the permissions.
 
-| Group | Can also |
-|---|---|
-| Admin | Everything, including deleting orders, companies and stock, managing employees and settings |
-| Production | Add/edit companies and orders, manage drawings (incl. dispatch), assign/edit/delete tasks, change anyone's task status, add/edit/adjust stock, update quality issues |
-| QA | Pass or reject tasks in inspection, update and delete quality issues |
-| Accounts | Add/edit companies and purchase orders |
-| Worker | Nothing extra |
+| Group | Sees | Can change |
+|---|---|---|
+| Admin | Everything | Everything, including deletes, employees, settings, job cards |
+| Production | Dashboard, orders, Process, production, job cards, quality, inventory, employees | Orders and companies, order lines and stages, tasks, stock, quality issues |
+| QA | Process, production, job cards, quality | Pass/reject inspections, quality issues, stage 7 (QC) |
+| Accounts | Dashboard, orders, inventory, job cards | Orders and companies |
+| Worker | Process, job cards, their own tasks | Their own tasks; job card rows for the processes they are qualified for |
 
-The API enforces these (403 with a reason, e.g. "Your group (Worker) is not allowed to delete purchase orders.").
-`GET /api/auth/me` returns the user's `permissions`, and the UI hides actions the user cannot take. A task that has
-passed QA can only be reopened by Production or Admin. To change the policy, edit `ROLE_PERMISSIONS` and the
-tests in `backend/tests/test_permissions.py`.
+Operator roles: in Employees, tick the processes each person runs. On the Process tab they can fill in those rows of
+a job card ("Fill job card"); moving jobs between stages stays with Production and Admin.
+
+## Process and job cards
+
+Every order line is a job named by its drawing number (e.g. 8-110-606-327) and moves through 8 stages on the
+Process tab: 1 Cutting, 2 Machining, 3 VMC/Drilling/CNC, 4 Grinding, 5 Engraving, 6 Surface treatment,
+7 QC and dispatch, 8 Done. Before a job leaves cutting it needs its job card (VE/QA/04): created by hand with all
+28 processes, the ones this job needs ticked and their required dimensions entered. At each stage the dialog shows
+that stage's rows of the card (each process belongs to a stage, set in Settings); they are filled in and ticked done
+before the job moves on. QC fills the sign-off, and dispatch sets the completion date, so the finished job has a
+fully filled card, shown in the same two-sheet layout as the Excel form.
 
 ## Design system
 

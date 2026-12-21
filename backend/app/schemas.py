@@ -126,6 +126,9 @@ class DrawingOut(BaseModel):
     stage_name: str
     stage_details: dict
     stage_updated_at: datetime
+    job_card_id: str | None = None
+    job_card_required: int = 0
+    job_card_done: int = 0
 
 
 STAGES = {
@@ -433,6 +436,7 @@ class QualityIssueOut(BaseModel):
 class ProcessIn(BaseModel):
     machine_name: str = Field(min_length=1)
     process_name: str = Field(min_length=1)
+    stage: int | None = Field(default=None, ge=1, le=7)
 
 
 class ProcessUpdate(BaseModel):
@@ -440,6 +444,7 @@ class ProcessUpdate(BaseModel):
     process_name: str | None = Field(default=None, min_length=1)
     is_active: bool | None = None
     sort_order: int | None = None
+    stage: int | None = Field(default=None, ge=1, le=7)
 
 
 class ProcessOut(ORM):
@@ -448,6 +453,7 @@ class ProcessOut(ORM):
     process_name: str
     sort_order: int
     is_active: bool
+    stage: int | None
     operator_count: int = 0
 
 
@@ -473,6 +479,37 @@ class JobCardOperationIn(BaseModel):
     qty_rework: float | None = Field(default=None, ge=0)
     qty_rejected: float | None = Field(default=None, ge=0)
     remarks: str | None = None
+    # shop-floor stage that fills this row; whether the job needs it; whether it is done
+    stage: int | None = Field(default=None, ge=1, le=7)
+    required: bool = False
+    done: bool = False
+
+
+class JobCardOperationPatch(BaseModel):
+    """Filled in on the Process tab for one row."""
+
+    operation_id: int
+    operator_name: str | None = None
+    work_date: date | None = None
+    required_dimension: str | None = None
+    observation: str | None = None
+    qty_inspected: float | None = Field(default=None, ge=0)
+    qty_accepted: float | None = Field(default=None, ge=0)
+    qty_rework: float | None = Field(default=None, ge=0)
+    qty_rejected: float | None = Field(default=None, ge=0)
+    remarks: str | None = None
+    required: bool | None = None
+    done: bool | None = None
+
+
+class JobCardProgressIn(BaseModel):
+    operations: list[JobCardOperationPatch] = []
+    surface_treatments: list[str] | None = None
+    surface_treatment_other: str | None = None
+    machine_down_time: str | None = None
+    inspected_by: str | None = None
+    approved_by: str | None = None
+    completion_date: date | None = None
 
 
 class JobCardOperationOut(JobCardOperationIn):

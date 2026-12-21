@@ -59,9 +59,11 @@ def test_me_lists_permissions(world):
 
 def test_worker_is_read_only_except_own_work(world):
     w = world["c"]["Worker"]
-    # can read
-    assert w.get("/api/purchase-orders").status_code == 200
-    assert w.get("/api/inventory").status_code == 200
+    # sees only the process board, job cards and their own work
+    assert w.get("/api/drawings").status_code == 200
+    assert w.get("/api/job-cards").status_code == 200
+    assert w.get("/api/purchase-orders").status_code == 403
+    assert w.get("/api/inventory").status_code == 403
     # cannot change orders, companies, drawings, stock, tasks of others, QA
     assert w.post("/api/companies", json={"company_name": "X"}).status_code == 403
     assert w.patch(f"/api/purchase-orders/{world['po']}", json={"price": 1}).status_code == 403
@@ -125,3 +127,33 @@ def test_accounts_handles_orders_only(world):
     assert a.post("/api/inventory", json={"material_name": "X"}).status_code == 403
     assert a.delete(f"/api/purchase-orders/{r.json()['po_id']}").status_code == 403
     assert world["c"]["Admin"].delete(f"/api/purchase-orders/{r.json()['po_id']}").status_code == 204
+
+
+def test_each_group_sees_only_its_pages(world):
+    c = world["c"]
+    pages = {
+        "/api/stats/overview": {"Admin", "Production", "Accounts"},
+        "/api/purchase-orders": {"Admin", "Production", "Accounts"},
+        "/api/companies": {"Admin", "Production", "Accounts"},
+        "/api/drawings": {"Admin", "Production", "Accounts", "QA", "Worker"},
+        "/api/inventory": {"Admin", "Production", "Accounts"},
+        "/api/quality-issues": {"Admin", "Production", "QA"},
+        "/api/users": {"Admin", "Production"},
+        "/api/job-cards": {"Admin", "Production", "Accounts", "QA", "Worker"},
+        "/api/stats/quality": {"Admin", "Production", "Accounts", "QA"},
+    }
+    for path, allowed in pages.items():
+        for group, client in c.items():
+            code = client.get(path).status_code
+            assert (code == 200) == (group in allowed), f"{group} {path} -> {code}"
+
+
+def test_worker_sees_only_own_tasks(world):
+    mine = world["task_for"]("Worker")
+    theirs = world["task_for"]("Worker2")
+    w = world["c"]["Worker"]
+    ids = {t["task_id"] for t in w.get(f"/api/tasks?user_id={world['users']['Worker2']}").json()}
+    assert mine in ids and theirs not in ids
+    assert w.get(f"/api/tasks/{theirs}").status_code == 403
+    assert w.get(f"/api/users/{world['users']['Worker2']}").status_code == 403
+    assert w.get(f"/api/users/{world['users']['Worker']}").status_code == 200

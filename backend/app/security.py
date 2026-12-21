@@ -54,6 +54,16 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
 # Every signed-in user can read everything, report quality issues, edit their own profile
 # and mark their own tasks done. Anything else needs one of these permissions.
 PERMISSIONS: dict[str, str] = {
+    # what each group may see
+    "dashboard.view": "view the dashboard and business figures",
+    "orders.view": "view purchase orders and companies",
+    "process.view": "view the process stages",
+    "production.view": "view production planning and everyone's tasks",
+    "quality.view": "view quality issues",
+    "inventory.view": "view inventory",
+    "employees.view": "view employees",
+    "jobcards.view": "view job cards",
+    # what each group may change
     "companies.write": "add or edit companies",
     "companies.delete": "delete companies",
     "orders.write": "create or edit purchase orders",
@@ -74,6 +84,14 @@ PERMISSIONS: dict[str, str] = {
 ROLE_PERMISSIONS: dict[str, set[str]] = {
     "Admin": set(PERMISSIONS),
     "Production": {
+        "dashboard.view",
+        "orders.view",
+        "process.view",
+        "production.view",
+        "quality.view",
+        "inventory.view",
+        "employees.view",
+        "jobcards.view",
         "companies.write",
         "orders.write",
         "drawings.write",
@@ -82,9 +100,11 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "inventory.write",
         "quality.manage",
     },
-    "QA": {"tasks.inspect", "quality.manage", "quality.delete"},
-    "Accounts": {"companies.write", "orders.write"},
-    "Worker": set(),
+    "QA": {"process.view", "production.view", "quality.view", "jobcards.view", "tasks.inspect", "quality.manage", "quality.delete"},
+    "Accounts": {"dashboard.view", "orders.view", "inventory.view", "jobcards.view", "companies.write", "orders.write"},
+    # workers see the process board, job cards and their own tasks; they fill in rows for
+    # the processes they are qualified to run (their operator roles)
+    "Worker": {"process.view", "jobcards.view"},
 }
 
 
@@ -111,6 +131,20 @@ def require(permission: str):
     def dependency(user: User = Depends(get_current_user)) -> User:
         if not has_permission(user, permission):
             raise forbidden(user, permission)
+        return user
+
+    return dependency
+
+
+def require_any(*permissions: str):
+    """Route dependency: the signed-in user must hold at least one of `permissions`."""
+    for p in permissions:
+        if p not in PERMISSIONS:
+            raise ValueError(f"Unknown permission {p}")
+
+    def dependency(user: User = Depends(get_current_user)) -> User:
+        if not any(has_permission(user, p) for p in permissions):
+            raise forbidden(user, permissions[0])
         return user
 
     return dependency

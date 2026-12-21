@@ -56,6 +56,8 @@ class Process(Base):
     process_name: Mapped[str] = mapped_column(Text)
     sort_order: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    # shop-floor stage whose dialog fills this row on job cards (1-6)
+    stage: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=NOW)
 
 
@@ -142,6 +144,9 @@ class Drawing(Base):
     stage_updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=NOW)
 
     purchase_order: Mapped[PurchaseOrder] = relationship(back_populates="drawings")
+    job_card: Mapped["JobCard | None"] = relationship(
+        primaryjoin="Drawing.drawing_id == foreign(JobCard.drawing_id)", viewonly=True, uselist=False
+    )
     company: Mapped[Company] = relationship()
     task_types: Mapped[list[TaskGroup]] = relationship(secondary=drawing_task_types)
     tasks: Mapped[list["Task"]] = relationship(
@@ -303,6 +308,9 @@ class JobCardOperation(Base):
     qty_rework: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
     qty_rejected: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
     remarks: Mapped[str | None] = mapped_column(Text)
+    stage: Mapped[int | None] = mapped_column(Integer)
+    required: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    done: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
 
 
 class DrawingStageHistory(Base):

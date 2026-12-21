@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session, selectinload
 from app import schemas
 from app.database import get_db
 from app.models import Process, Task, User, UserGroup
-from app.security import get_current_user, has_permission, hash_password, require
+from app.security import forbidden, get_current_user, has_permission, hash_password, require
 from app.serializers import user_out
 
 router = APIRouter(prefix="/api/users", tags=["users"])
@@ -33,7 +33,7 @@ def _load(db: Session, user_id: str) -> User:
     return u
 
 
-@router.get("", response_model=list[schemas.UserOut], dependencies=[Depends(get_current_user)])
+@router.get("", response_model=list[schemas.UserOut], dependencies=[Depends(require("employees.view"))])
 def list_users(active: bool | None = None, db: Session = Depends(get_db)):
     q = select(User).options(selectinload(User.group), selectinload(User.processes)).order_by(User.user_id)
     if active is not None:
@@ -42,8 +42,10 @@ def list_users(active: bool | None = None, db: Session = Depends(get_db)):
     return [user_out(u, counts.get(u.user_id, 0)) for u in db.scalars(q)]
 
 
-@router.get("/{user_id}", response_model=schemas.UserOut, dependencies=[Depends(get_current_user)])
-def get_user(user_id: str, db: Session = Depends(get_db)):
+@router.get("/{user_id}", response_model=schemas.UserOut)
+def get_user(user_id: str, db: Session = Depends(get_db), current: User = Depends(get_current_user)):
+    if user_id != current.user_id and not has_permission(current, "employees.view"):
+        raise forbidden(current, "employees.view")
     return user_out(_load(db, user_id), _open_task_counts(db).get(user_id, 0))
 
 

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
 from app.models import Company, Drawing, InventoryItem, PurchaseOrder, QualityIssue, Task, TaskGroup, User
-from app.security import get_current_user
+from app.security import get_current_user, require, require_any
 
 router = APIRouter(prefix="/api/stats", tags=["stats"], dependencies=[Depends(get_current_user)])
 
@@ -17,7 +17,7 @@ def _f(v) -> float:
     return float(v or 0)
 
 
-@router.get("/overview")
+@router.get("/overview", dependencies=[Depends(require("dashboard.view"))])
 def overview(db: Session = Depends(get_db)):
     today = date.today()
     month_start = today.replace(day=1)
@@ -151,7 +151,7 @@ def overview(db: Session = Depends(get_db)):
     }
 
 
-@router.get("/production")
+@router.get("/production", dependencies=[Depends(require_any("production.view", "dashboard.view"))])
 def production(db: Session = Depends(get_db)):
     today = date.today()
     active_drawings = db.scalar(select(func.count()).select_from(Drawing).where(Drawing.dispatch.is_(False)))
@@ -186,7 +186,7 @@ def production(db: Session = Depends(get_db)):
     }
 
 
-@router.get("/quality")
+@router.get("/quality", dependencies=[Depends(require_any("quality.view", "dashboard.view"))])
 def quality(db: Session = Depends(get_db)):
     open_, critical, in_progress, resolved = db.execute(
         select(

@@ -32,15 +32,18 @@ export const useQualityStats = () =>
   useQuery({ queryKey: ["stats", "quality"], queryFn: () => api.get<QualityStats>("/api/stats/quality") })
 
 export const useCompanies = () => useQuery({ queryKey: ["companies"], queryFn: () => api.get<Company[]>("/api/companies") })
-export const usePurchaseOrders = (status?: boolean) =>
-  useQuery({ queryKey: ["purchase-orders", status], queryFn: () => api.get<PurchaseOrder[]>(`/api/purchase-orders${qs({ status })}`) })
+export const usePurchaseOrders = (status?: boolean, enabled = true) =>
+  useQuery({ queryKey: ["purchase-orders", status], queryFn: () => api.get<PurchaseOrder[]>(`/api/purchase-orders${qs({ status })}`), enabled })
 export const usePurchaseOrder = (poId: string | undefined) =>
   useQuery({
     queryKey: ["purchase-orders", "detail", poId],
     queryFn: () => api.get<PurchaseOrderDetail>(`/api/purchase-orders/${poId}`),
     enabled: !!poId,
   })
-export const useDrawings = (params: { po_id?: string; dispatch?: boolean } = {}) =>
+export const useDrawing = (id: string | undefined) =>
+  useQuery({ queryKey: ["drawings", "one", id], queryFn: () => api.get<Drawing>(`/api/drawings/${id}`), enabled: !!id })
+
+export const useDrawings = (params: { po_id?: string; dispatch?: boolean; stage?: number } = {}) =>
   useQuery({ queryKey: ["drawings", params], queryFn: () => api.get<Drawing[]>(`/api/drawings${qs(params)}`) })
 
 export const useTasks = (params: { mine?: boolean; user_id?: string; status?: boolean; awaiting_qa?: boolean; drawing_id?: string; po_id?: string } = {}) =>
@@ -49,8 +52,8 @@ export const useTasks = (params: { mine?: boolean; user_id?: string; status?: bo
 export const useInventory = (params: { category?: string; low_stock?: boolean } = {}) =>
   useQuery({ queryKey: ["inventory", params], queryFn: () => api.get<InventoryItem[]>(`/api/inventory${qs(params)}`) })
 
-export const useUsers = (active?: boolean) =>
-  useQuery({ queryKey: ["users", active], queryFn: () => api.get<User[]>(`/api/users${qs({ active })}`) })
+export const useUsers = (active?: boolean, enabled = true) =>
+  useQuery({ queryKey: ["users", active], queryFn: () => api.get<User[]>(`/api/users${qs({ active })}`), enabled })
 export const useUserGroups = () =>
   useQuery({ queryKey: ["user-groups"], queryFn: () => api.get<UserGroup[]>("/api/user-groups"), staleTime: Infinity })
 export const useTaskTypes = () => useQuery({ queryKey: ["task-types"], queryFn: () => api.get<TaskType[]>("/api/task-types") })
@@ -201,9 +204,9 @@ export const useDeleteIssue = () => useWrite((id: string) => api.del(`/api/quali
 export const useProcesses = (includeInactive = false) =>
   useQuery({ queryKey: ["processes", includeInactive], queryFn: () => api.get<Process[]>(`/api/processes${qs({ include_inactive: includeInactive || undefined })}`) })
 export const useCreateProcess = () =>
-  useWrite((b: { machine_name: string; process_name: string }) => api.post<Process>("/api/processes", b), (p) => `${p.machine_name}: ${p.process_name} added`)
+  useWrite((b: { machine_name: string; process_name: string; stage?: number | null }) => api.post<Process>("/api/processes", b), (p) => `${p.machine_name}: ${p.process_name} added`)
 export const useUpdateProcess = () =>
-  useWrite(({ id, ...b }: { id: number; machine_name?: string; process_name?: string; is_active?: boolean }) => api.patch<Process>(`/api/processes/${id}`, b), (p) => `${p.machine_name}: ${p.process_name} updated`)
+  useWrite(({ id, ...b }: { id: number; machine_name?: string; process_name?: string; is_active?: boolean; stage?: number | null }) => api.patch<Process>(`/api/processes/${id}`, b), (p) => `${p.machine_name}: ${p.process_name} updated`)
 export const useDeleteProcess = () => useWrite((id: number) => api.del(`/api/processes/${id}`), "Process removed")
 
 // ---------- job cards ----------
@@ -243,3 +246,22 @@ export const useMoveStage = () =>
   )
 export const useStageHistory = (id: string | undefined) =>
   useQuery({ queryKey: ["stage-history", id], queryFn: () => api.get<StageHistory[]>(`/api/drawings/${id}/stage-history`), enabled: !!id })
+
+export interface JobCardProgress {
+  operations?: (Partial<JobCardOperation> & { operation_id: number })[]
+  surface_treatments?: string[]
+  surface_treatment_other?: string | null
+  machine_down_time?: string | null
+  inspected_by?: string | null
+  approved_by?: string | null
+  completion_date?: string | null
+}
+/** Fill in job card rows from the Process tab (no toast: the stage move reports). */
+export const useJobCardProgress = () => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, ...b }: JobCardProgress & { id: string }) => api.post<JobCard>(`/api/job-cards/${id}/progress`, b),
+    onSuccess: () => qc.invalidateQueries(),
+    onError: (e: Error) => toast({ title: "The job card was not updated", description: e.message, variant: "destructive" }),
+  })
+}

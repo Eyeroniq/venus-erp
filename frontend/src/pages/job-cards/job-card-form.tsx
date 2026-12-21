@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from "react"
-import { Link, useNavigate, useParams } from "react-router-dom"
+import { Fragment, useEffect, useRef, useState, type FormEvent } from "react"
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { FileText, Loader2, Plus, Trash2, Upload, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -11,8 +11,11 @@ import { ErrorState, Field, FormSection, Loading, Page, PageHeader } from "@/com
 import { FormDialog } from "@/components/erp-forms"
 import { toast } from "@/hooks/use-toast"
 import { isoDate, toDate } from "@/lib/format"
+import { cn } from "@/lib/utils"
 import {
   useCreateJobCard,
+  useDrawing,
+  usePurchaseOrder,
   useCreateProcess,
   useJobCard,
   useProcesses,
@@ -37,6 +40,9 @@ interface Row {
   qty_rework: string
   qty_rejected: string
   remarks: string
+  stage: number | null
+  required: boolean
+  done: boolean
 }
 
 let nextKey = 1
@@ -44,7 +50,7 @@ const num = (v: number | null | undefined) => (v == null ? "" : String(v))
 const orNull = (s: string) => (s.trim() === "" ? null : s.trim())
 const numOrNull = (s: string) => (s.trim() === "" ? null : Number(s))
 
-const rowFrom = (p: { process_id?: number | null; machine_name: string; process_name: string }): Row => ({
+const rowFrom = (p: { process_id?: number | null; machine_name: string; process_name: string; stage?: number | null }): Row => ({
   key: nextKey++,
   process_id: p.process_id ?? null,
   machine_name: p.machine_name,
@@ -59,6 +65,9 @@ const rowFrom = (p: { process_id?: number | null; machine_name: string; process_
   qty_rework: "",
   qty_rejected: "",
   remarks: "",
+  stage: p.stage ?? null,
+  required: false,
+  done: false,
 })
 
 const rowFromOp = (o: JobCardOperation): Row => ({
@@ -73,6 +82,8 @@ const rowFromOp = (o: JobCardOperation): Row => ({
   qty_rework: num(o.qty_rework),
   qty_rejected: num(o.qty_rejected),
   remarks: o.remarks ?? "",
+  required: o.required,
+  done: o.done,
 })
 
 function NewProcessDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (o: boolean) => void; onCreated: (p: Process) => void }) {
@@ -120,6 +131,10 @@ function NewProcessDialog({ open, onOpenChange, onCreated }: { open: boolean; on
 // ------------------------------------------------------------------ form
 function JobCardFormInner({ existing }: { existing?: JobCard }) {
   const navigate = useNavigate()
+  const [params] = useSearchParams()
+  // opened from the Process tab for an order line: the card belongs to that line
+  const lineId = existing ? null : params.get("drawing")
+  const { data: line } = useDrawing(lineId ?? undefined)
   const { data: processes = [] } = useProcesses()
   const { data: users = [] } = useUsers(true)
   const create = useCreateJobCard()
@@ -143,7 +158,22 @@ function JobCardFormInner({ existing }: { existing?: JobCard }) {
     approved_by: existing?.approved_by ?? "",
     notes: existing?.notes ?? "",
   })
-  const [links] = useState({ company_id: existing?.company_id ?? null, po_id: existing?.po_id ?? null, drawing_id: existing?.drawing_id ?? null })
+  const [links, setLinks] = useState({ company_id: existing?.company_id ?? null, po_id: existing?.po_id ?? null, drawing_id: existing?.drawing_id ?? null })
+  const { data: lineOrder } = usePurchaseOrder(line?.po_id)
+  const prefilled = useRef(false)
+  useEffect(() => {
+    if (!line || prefilled.current || (line.po_id && !lineOrder)) return
+    prefilled.current = true
+    setH((cur) => ({
+      ...cur,
+      drawing_number: line.part_number || line.drawing_name,
+      part_name: line.drawing_name,
+      customer_name: line.company_name,
+      po_number: lineOrder?.customer_po_number || line.po_id,
+      quantity: String(line.quantity),
+    }))
+    setLinks({ company_id: line.company_id, po_id: line.po_id, drawing_id: line.drawing_id })
+  }, [line, lineOrder])
   const [startDate, setStartDate] = useState<Date | undefined>(existing?.start_date ? toDate(existing.start_date) : undefined)
   const [completionDate, setCompletionDate] = useState<Date | undefined>(existing?.completion_date ? toDate(existing.completion_date) : undefined)
   const [treatments, setTreatments] = useState<string[]>(existing?.surface_treatments ?? [])
@@ -160,7 +190,7 @@ function JobCardFormInner({ existing }: { existing?: JobCard }) {
   const [newProcessOpen, setNewProcessOpen] = useState(false)
 
   const set = (k: keyof typeof h) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setH({ ...h, [k]: e.target.value })
-  const updateRow = (key: number, patch: Partial<Row>) => setRows(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)))
+  const updateRow = (key: number, patch: Partial<Row>) => setRows((cur) => cur.map((r) => (r.key === key ? { ...r, ...patch } : r)))
   const moveRow = (i: number, d: -1 | 1) => {
     const j = i + d
     if (j < 0 || j >= rows.length) return
@@ -218,13 +248,16 @@ function JobCardFormInner({ existing }: { existing?: JobCard }) {
           qty_rework: numOrNull(r.qty_rework),
           qty_rejected: numOrNull(r.qty_rejected),
           remarks: orNull(r.remarks),
+          stage: r.stage,
+          required: r.required || r.done,
+          done: r.done,
         }
       }),
     }
     try {
       const saved = existing ? await update.mutateAsync({ id: existing.job_card_id, ...body }) : await create.mutateAsync(body)
       if (file) await upload.mutateAsync({ id: saved.job_card_id, file })
-      navigate(`/job-cards/${saved.job_card_id}`)
+      navigate(lineId ? `/process?stage=${line?.stage ?? 1}&q=${encodeURIComponent(saved.drawing_number)}` : `/job-cards/${saved.job_card_id}`)
     } catch {
       // the mutation showed the reason
     }
@@ -319,7 +352,7 @@ function JobCardFormInner({ existing }: { existing?: JobCard }) {
             <div>
               <h2 className="text-md font-semibold">Processes</h2>
               <p className="text-base text-ink-3">
-                All processes of the job card are listed in order. Type in what applies; leave the rest blank or remove the row.
+                Tick <b>Needed</b> for every process this job goes through and enter the required dimensions. Operators fill in the rest on the Process tab at each stage; you can also fill it here.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -334,10 +367,12 @@ function JobCardFormInner({ existing }: { existing?: JobCard }) {
           {rows.length === 0 ? (
             <div className="rounded-lg bg-paper-2 px-5 py-6 text-base text-ink-3">No processes yet. Add them from the list, create a new one, or add a blank row.</div>
           ) : (
-            <Table className="min-w-[1560px] table-fixed">
+            <Table className="min-w-[1760px] table-fixed">
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-[44px]">Sr.</TableHead>
+                  <TableHead className="w-[64px]">Needed</TableHead>
+                  <TableHead className="w-[60px]">Stage</TableHead>
                   <TableHead className="w-[130px]">Machine</TableHead>
                   <TableHead className="w-[130px]">Process</TableHead>
                   <TableHead className="w-[64px]">Seq.</TableHead>
@@ -353,13 +388,28 @@ function JobCardFormInner({ existing }: { existing?: JobCard }) {
                   <TableHead className="w-[96px]">
                     <span className="sr-only">Order and remove</span>
                   </TableHead>
+                  <TableHead className="w-[52px]">Done</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {rows.map((r, i) => {
                   return (
-                    <TableRow key={r.key} className="hover:bg-transparent">
+                    <Fragment key={r.key}>
+                    {i === 15 && (
+                      <TableRow className="hover:bg-transparent">
+                        <TableCell colSpan={17} className="bg-paper-2 py-1.5 text-sm font-medium text-ink-3">
+                          Sheet 2 · Inprocess 2
+                        </TableCell>
+                      </TableRow>
+                    )}
+                    <TableRow className={cn("hover:bg-transparent", !r.required && !r.done && "opacity-60 focus-within:opacity-100")}>
                       <TableCell className="tnum text-ink-3">{i + 1}</TableCell>
+                      <TableCell>
+                        <Checkbox aria-label={`Row ${i + 1} needed for this job`} checked={r.required || r.done} onCheckedChange={(c) => updateRow(r.key, { required: !!c, done: c ? r.done : false })} />
+                      </TableCell>
+                      <TableCell>
+                        <Input aria-label="Stage" type="number" min="1" max="7" value={r.stage ?? ""} onChange={(e) => updateRow(r.key, { stage: e.target.value ? Number(e.target.value) : null })} className="h-8" title="Process stage that fills this row" />
+                      </TableCell>
                       <TableCell>
                         <Input aria-label="Machine" value={r.machine_name} onChange={(e) => updateRow(r.key, { machine_name: e.target.value, process_id: null })} className="h-8" />
                       </TableCell>
@@ -402,7 +452,11 @@ function JobCardFormInner({ existing }: { existing?: JobCard }) {
                           </Button>
                         </div>
                       </TableCell>
+                      <TableCell>
+                        <Checkbox aria-label={`Row ${i + 1} done`} checked={r.done} onCheckedChange={(c) => updateRow(r.key, { done: !!c, required: c ? true : r.required })} />
+                      </TableCell>
                     </TableRow>
+                    </Fragment>
                   )
                 })}
               </TableBody>

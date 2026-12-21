@@ -50,6 +50,9 @@ def list_tasks(
     current: User = Depends(get_current_user),
 ):
     q = select(Task).options(*TASK_LOAD).order_by(Task.due_date, Task.task_id)
+    if not has_permission(current, "production.view"):
+        # without production access people only ever see their own tasks
+        mine, user_id = True, None
     if mine:
         q = q.where(Task.user_id == current.user_id)
     elif user_id:
@@ -66,8 +69,11 @@ def list_tasks(
 
 
 @router.get("/{task_id}", response_model=schemas.TaskOut)
-def get_task(task_id: str, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
-    return task_out(_load(db, task_id))
+def get_task(task_id: str, db: Session = Depends(get_db), current: User = Depends(get_current_user)):
+    t = _load(db, task_id)
+    if t.user_id != current.user_id and not has_permission(current, "production.view"):
+        raise forbidden(current, "production.view")
+    return task_out(t)
 
 
 @router.post("", response_model=schemas.TaskOut, status_code=201)

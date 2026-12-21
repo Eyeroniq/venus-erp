@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react"
 import { Link, useSearchParams } from "react-router-dom"
-import { ArrowRight, History, MoreHorizontal, RotateCcw, SkipForward } from "lucide-react"
+import { ArrowRight, History, MoreHorizontal, Plus, RotateCcw, SkipForward } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -13,14 +13,14 @@ import {
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
-import { Field, Loading, Nil, Page, PageHeader } from "@/components/common"
+import { Field, Loading, Nil, Page, PageHeader, Progress } from "@/components/common"
 import { DataTable } from "@/components/data-table"
 import { FormDialog } from "@/components/erp-forms"
 import { toast } from "@/hooks/use-toast"
 import { useAuth } from "@/lib/auth"
 import { daysUntil, dueLabel, fmtDate, fmtDateTime, fmtNumber } from "@/lib/format"
-import { useDrawings, useMoveStage, usePurchaseOrders, useStageHistory } from "@/lib/queries"
-import { SURFACE_TREATMENTS, type Drawing } from "@/lib/types"
+import { useDrawings, useJobCard, useJobCardProgress, useMoveStage, usePurchaseOrders, useStageHistory, type JobCardProgress } from "@/lib/queries"
+import { SURFACE_TREATMENTS, type Drawing, type JobCard, type JobCardOperation } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 export const STAGES: { n: number; name: string; short: string; hint: string }[] = [
@@ -34,6 +34,8 @@ export const STAGES: { n: number; name: string; short: string; hint: string }[] 
   { n: 8, name: "Done", short: "Done", hint: "Dispatched jobs." },
 ]
 const stageName = (n: number) => STAGES[n - 1]?.name ?? String(n)
+/** the job is known by its drawing number */
+export const jobName = (d: Pick<Drawing, "part_number" | "drawing_name">) => d.part_number || d.drawing_name
 
 // ------------------------------------------------------------------ small controls
 function Choice<T extends string>({ value, options, onChange, multi }: { value: T | T[]; options: readonly T[]; onChange: (v: T | T[]) => void; multi?: boolean }) {
@@ -87,11 +89,158 @@ const DEFAULTS: Record<number, Form> = {
   8: { note: "" },
 }
 
+interface RowEdit {
+  operator_name: string
+  work_date: string
+  required_dimension: string
+  observation: string
+  qty_inspected: string
+  qty_accepted: string
+  qty_rework: string
+  qty_rejected: string
+  remarks: string
+  required: boolean
+  done: boolean
+}
+const str = (v: number | string | null | undefined) => (v == null ? "" : String(v))
+const nn = (v: string) => (v.trim() === "" ? null : Number(v))
+const tn = (v: string) => (v.trim() === "" ? null : v.trim())
+
+function JobCardRows({
+  card,
+  stage,
+  edits,
+  setEdits,
+  canEdit,
+}: {
+  card: JobCard
+  stage: number
+  edits: Record<number, RowEdit>
+  setEdits: React.Dispatch<React.SetStateAction<Record<number, RowEdit>>>
+  canEdit: (o: JobCardOperation) => boolean
+}) {
+  const [showAll, setShowAll] = useState(false)
+  const rows = card.operations.filter((o) => o.stage === stage && (showAll || o.required || o.done))
+  const others = card.operations.filter((o) => o.stage === stage && !o.required && !o.done).length
+  const upd = (id: number, patch: Partial<RowEdit>) => setEdits((cur) => ({ ...cur, [id]: { ...cur[id], ...patch } }))
+  return (
+    <section className="space-y-2 rounded-lg border border-rule p-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-base font-semibold">
+          Job card{" "}
+          <Link to={`/job-cards/${card.job_card_id}`} className="tnum underline underline-offset-2" target="_blank">
+            {card.drawing_number}
+          </Link>
+          <span className="font-normal text-ink-3"> · rows for this stage</span>
+        </h3>
+        {others > 0 && (
+          <button type="button" className="text-sm text-ink-3 underline underline-offset-2 hover:text-foreground" onClick={() => setShowAll(!showAll)}>
+            {showAll ? "Only rows this job needs" : `Show ${others} other rows of this stage`}
+          </button>
+        )}
+      </div>
+      {rows.length === 0 ? (
+        <p className="text-sm text-ink-3">The job card has no rows for this stage. Tick them as needed on the job card if this job goes through it.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[980px] text-sm">
+            <thead className="text-left text-ink-3">
+              <tr>
+                <th className="py-1 pr-2 font-medium">Sr.</th>
+                <th className="py-1 pr-2 font-medium">Machine / process</th>
+                <th className="py-1 pr-2 font-medium">Operator</th>
+                <th className="py-1 pr-2 font-medium">Date</th>
+                <th className="py-1 pr-2 font-medium">Required dim.</th>
+                <th className="py-1 pr-2 font-medium">Observation</th>
+                <th className="py-1 pr-2 font-medium">Insp.</th>
+                <th className="py-1 pr-2 font-medium">Acc.</th>
+                <th className="py-1 pr-2 font-medium">Rew.</th>
+                <th className="py-1 pr-2 font-medium">Rej.</th>
+                <th className="py-1 pr-2 font-medium">Remarks</th>
+                <th className="py-1 font-medium">Done</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((o) => {
+                const e = edits[o.operation_id!]
+                if (!e) return null
+                const ro = !canEdit(o)
+                const inp = (k: keyof RowEdit, w: string, type = "text") => (
+                  <Input
+                    aria-label={`${o.process_name} ${k.replace("_", " ")}`}
+                    type={type}
+                    inputMode={type === "number" ? "decimal" : undefined}
+                    disabled={ro}
+                    value={e[k] as string}
+                    onChange={(ev) => upd(o.operation_id!, { [k]: ev.target.value })}
+                    className={cn("h-8 px-2", w)}
+                  />
+                )
+                return (
+                  <tr key={o.operation_id} className={cn("border-t border-rule", !e.required && "opacity-70")}>
+                    <td className="py-1.5 pr-2 tnum text-ink-3">{o.sr_no}</td>
+                    <td className="py-1.5 pr-2">
+                      <div className="font-medium">{o.process_name}</div>
+                      <div className="text-ink-3">{o.machine_name}</div>
+                    </td>
+                    <td className="py-1.5 pr-2">{inp("operator_name", "w-32")}</td>
+                    <td className="py-1.5 pr-2">{inp("work_date", "w-36", "date")}</td>
+                    <td className="py-1.5 pr-2">{inp("required_dimension", "w-28")}</td>
+                    <td className="py-1.5 pr-2">{inp("observation", "w-28")}</td>
+                    <td className="py-1.5 pr-2">{inp("qty_inspected", "w-16", "number")}</td>
+                    <td className="py-1.5 pr-2">{inp("qty_accepted", "w-16", "number")}</td>
+                    <td className="py-1.5 pr-2">{inp("qty_rework", "w-16", "number")}</td>
+                    <td className="py-1.5 pr-2">{inp("qty_rejected", "w-16", "number")}</td>
+                    <td className="py-1.5 pr-2">{inp("remarks", "w-28")}</td>
+                    <td className="py-1.5">
+                      <Checkbox aria-label={`${o.process_name} done`} disabled={ro} checked={e.done} onCheckedChange={(c) => upd(o.operation_id!, { done: !!c, required: c ? true : e.required })} />
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  )
+}
+
 function StageDialog({ job, onClose }: { job: Drawing | null; onClose: () => void }) {
   const move = useMoveStage()
+  const progress = useJobCardProgress()
+  const { user, can } = useAuth()
   const [f, setF] = useState<Form>({})
   const [next, setNext] = useState(2)
   const s = job?.stage ?? 1
+  const canMove = can("drawings.write") || (s === 7 && can("tasks.inspect"))
+  const card = useJobCard(job?.job_card_id ?? undefined)
+  const [edits, setEdits] = useState<Record<number, RowEdit>>({})
+  const [sign, setSign] = useState({ inspected_by: "", approved_by: "", machine_down_time: "" })
+  const me = user?.full_name ?? user?.username ?? ""
+  const canEdit = (o: JobCardOperation) => canMove || (o.process_id != null && !!user?.process_ids.includes(o.process_id))
+  useEffect(() => {
+    if (!job || !card.data) return
+    const today = new Date().toISOString().slice(0, 10)
+    const next: Record<number, RowEdit> = {}
+    for (const o of card.data.operations.filter((x) => x.stage === job.stage)) {
+      next[o.operation_id!] = {
+        operator_name: o.operator_name ?? (o.required ? me : ""),
+        work_date: o.work_date ?? (o.required ? today : ""),
+        required_dimension: o.required_dimension ?? "",
+        observation: o.observation ?? "",
+        qty_inspected: str(o.qty_inspected ?? (o.required ? job.quantity : null)),
+        qty_accepted: str(o.qty_accepted ?? (o.required ? job.quantity : null)),
+        qty_rework: str(o.qty_rework),
+        qty_rejected: str(o.qty_rejected),
+        remarks: o.remarks ?? "",
+        required: o.required,
+        done: o.done,
+      }
+    }
+    setEdits(next)
+    setSign({ inspected_by: card.data.inspected_by ?? "", approved_by: card.data.approved_by ?? "", machine_down_time: card.data.machine_down_time ?? "" })
+  }, [job, card.data]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!job) return
     setF(job.stage === 7 ? { ...DEFAULTS[7], qty_inspected: String(job.quantity), qty_accepted: String(job.quantity) } : { ...DEFAULTS[job.stage] })
@@ -100,9 +249,53 @@ function StageDialog({ job, onClose }: { job: Drawing | null; onClose: () => voi
   const set = (k: string) => (v: string | boolean | string[]) => setF({ ...f, [k]: v })
   const text = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value })
 
-  const submit = () => {
+  const saveCard = async () => {
+    if (!card.data) return
+    const ops = card.data.operations
+      .filter((o) => o.stage === s && edits[o.operation_id!] && canEdit(o))
+      .filter((o) => edits[o.operation_id!].required || edits[o.operation_id!].done || o.required)
+      .map((o) => {
+        const e = edits[o.operation_id!]
+        return {
+          operation_id: o.operation_id!,
+          operator_name: tn(e.operator_name),
+          work_date: e.work_date || null,
+          required_dimension: tn(e.required_dimension),
+          observation: tn(e.observation),
+          qty_inspected: nn(e.qty_inspected),
+          qty_accepted: nn(e.qty_accepted),
+          qty_rework: nn(e.qty_rework),
+          qty_rejected: nn(e.qty_rejected),
+          remarks: tn(e.remarks),
+          required: e.required || e.done,
+          done: e.done,
+        }
+      })
+    const header: JobCardProgress = {}
+    if (canMove && s === 6 && f.treatment) {
+      if ((SURFACE_TREATMENTS as readonly string[]).includes(f.treatment as string)) header.surface_treatments = [f.treatment as string]
+      else header.surface_treatment_other = (f.other as string) || null
+    }
+    if (canMove && s === 7) Object.assign(header, { inspected_by: tn(sign.inspected_by), approved_by: tn(sign.approved_by), machine_down_time: tn(sign.machine_down_time) })
+    if (ops.length || Object.keys(header).length) await progress.mutateAsync({ id: card.data.job_card_id, operations: ops, ...header })
+  }
+
+  const submit = async () => {
     if (!job) return
     const fail = (m: string) => toast({ title: "Not moved yet", description: m, variant: "destructive" })
+    if (!canMove) {
+      try {
+        await saveCard()
+        toast({ title: "Job card updated" })
+        onClose()
+      } catch {
+        // shown by the mutation
+      }
+      return
+    }
+    if (s === 1 && !job.job_card_id) return fail("Create the job card for this job first.")
+    const openRows = (card.data?.operations ?? []).filter((o) => o.stage === s && (edits[o.operation_id!]?.required ?? o.required) && !edits[o.operation_id!]?.done)
+    if (openRows.length) return fail(`Tick the job card rows done first: ${openRows.map((o) => `${o.sr_no}. ${o.process_name}`).join(", ")}.`)
     if (s === 1 && !f.raw_material_checked) return fail("Tick that the raw material was checked.")
     if (s === 3 && !(f.machines as string[]).length) return fail("Choose VMC, drilling or CNC, or skip this stage.")
     if (s === 4 && !f.grinding) return fail("Choose surface, cylindrical or both, or skip this stage.")
@@ -112,7 +305,13 @@ function StageDialog({ job, onClose }: { job: Drawing | null; onClose: () => voi
     const to = s === 7 ? (passed ? 8 : next) : next
     const { note, ...rest } = f
     const details = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== "" && !(Array.isArray(v) && !v.length)))
-    move.mutate({ id: job.drawing_id, to_stage: to, details, note: (note as string) || null }, { onSuccess: onClose })
+    try {
+      await saveCard()
+      await move.mutateAsync({ id: job.drawing_id, to_stage: to, details, note: (note as string) || null })
+      onClose()
+    } catch {
+      // shown by the mutation
+    }
   }
 
   // where the job can go next from this stage
@@ -123,13 +322,32 @@ function StageDialog({ job, onClose }: { job: Drawing | null; onClose: () => voi
     <FormDialog
       open={!!job}
       onOpenChange={(o) => !o && onClose()}
-      title={job ? `${s}. ${stageName(s)}: ${job.drawing_name}` : ""}
-      description={job ? `${job.part_number ? job.part_number + " · " : ""}${job.po_id} · ${job.company_name} · ${fmtNumber(job.quantity)} ${job.unit}` : undefined}
-      submitLabel={s === 7 && !failedQc ? "Pass and dispatch" : `Send to ${next}. ${stageName(next)}`}
-      busy={move.isPending}
-      wide
+      title={job ? `${s}. ${stageName(s)}: ${jobName(job)}` : ""}
+      description={job ? `${job.drawing_name} · ${job.po_id} · ${job.company_name} · ${fmtNumber(job.quantity)} ${job.unit}` : undefined}
+      submitLabel={!canMove ? "Save job card rows" : s === 7 && !failedQc ? "Pass and dispatch" : `Send to ${next}. ${stageName(next)}`}
+      busy={move.isPending || progress.isPending}
+      xl
       onSubmit={submit}
     >
+      {job && !job.job_card_id ? (
+        <div className="rounded-lg bg-warning-soft px-4 py-3 text-base text-warning">
+          <p className="font-medium">This job has no job card yet.</p>
+          <p className="text-sm">
+            Create it first: tick the processes this job needs and enter the required dimensions. The job can leave cutting once it has one.
+          </p>
+          {can("jobcards.manage") && (
+            <Button size="sm" variant="outline" className="mt-2" asChild>
+              <Link to={`/job-cards/new?drawing=${job.drawing_id}`}>Create job card for {jobName(job)}</Link>
+            </Button>
+          )}
+        </div>
+      ) : card.isLoading ? (
+        <Loading rows={3} />
+      ) : (
+        card.data && <JobCardRows card={card.data} stage={s} edits={edits} setEdits={setEdits} canEdit={canEdit} />
+      )}
+      {canMove && (
+      <>
       {s === 1 && (
         <>
           <label className="flex items-start gap-3 rounded-lg bg-paper-2 p-3">
@@ -199,6 +417,19 @@ function StageDialog({ job, onClose }: { job: Drawing | null; onClose: () => voi
           </div>
         </>
       )}
+      {s === 7 && (
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label="Inspected by" htmlFor="st-insp">
+            <Input id="st-insp" value={sign.inspected_by} onChange={(e) => setSign({ ...sign, inspected_by: e.target.value })} placeholder={me} />
+          </Field>
+          <Field label="Approved by" htmlFor="st-appr">
+            <Input id="st-appr" value={sign.approved_by} onChange={(e) => setSign({ ...sign, approved_by: e.target.value })} />
+          </Field>
+          <Field label="Machine down time" htmlFor="st-down">
+            <Input id="st-down" value={sign.machine_down_time} onChange={(e) => setSign({ ...sign, machine_down_time: e.target.value })} />
+          </Field>
+        </div>
+      )}
       {(s < 7 || failedQc) && (
         <Field label={failedQc ? "Send back for rework to" : "Send next to"} hint={s === 2 ? "Decide where the job goes after machining." : undefined}>
           <div className="flex flex-wrap gap-2">
@@ -223,6 +454,8 @@ function StageDialog({ job, onClose }: { job: Drawing | null; onClose: () => voi
       <Field label="Note" htmlFor="st-note">
         <Textarea id="st-note" value={(f.note as string) ?? ""} onChange={text("note")} rows={2} />
       </Field>
+      </>
+      )}
     </FormDialog>
   )
 }
@@ -230,7 +463,7 @@ function StageDialog({ job, onClose }: { job: Drawing | null; onClose: () => voi
 function HistoryDialog({ job, onClose }: { job: Drawing | null; onClose: () => void }) {
   const h = useStageHistory(job?.drawing_id)
   return (
-    <FormDialog open={!!job} onOpenChange={(o) => !o && onClose()} title={`History: ${job?.drawing_name ?? ""}`} submitLabel="Close" onSubmit={onClose}>
+    <FormDialog open={!!job} onOpenChange={(o) => !o && onClose()} title={`History: ${job ? jobName(job) : ""}`} submitLabel="Close" onSubmit={onClose}>
       {h.isLoading ? (
         <Loading rows={4} />
       ) : !h.data?.length ? (
@@ -266,11 +499,11 @@ function HistoryDialog({ job, onClose }: { job: Drawing | null; onClose: () => v
 
 // ------------------------------------------------------------------ page
 export default function ProcessPage() {
-  const { can } = useAuth()
+  const { can, user } = useAuth()
   const [params, setParams] = useSearchParams()
   const stage = Number(params.get("stage") ?? 1)
   const q = useDrawings()
-  const { data: orders = [] } = usePurchaseOrders()
+  const { data: orders = [] } = usePurchaseOrders(undefined, can("orders.view"))
   const move = useMoveStage()
   const [working, setWorking] = useState<Drawing | null>(null)
   const [history, setHistory] = useState<Drawing | null>(null)
@@ -312,8 +545,8 @@ export default function ProcessPage() {
               error={q.error}
               onRetry={() => q.refetch()}
               rowKey={(d) => d.drawing_id}
-              searchText={(d) => `${d.drawing_name} ${d.part_number ?? ""} ${d.drawing_id} ${d.po_id} ${d.company_name} ${customerPo(d.po_id) ?? ""}`}
-              searchPlaceholder="Filter by part, order or customer"
+              searchText={(d) => `${d.part_number ?? ""} ${d.drawing_name} ${d.drawing_id} ${d.po_id} ${d.company_name} ${customerPo(d.po_id) ?? ""}`}
+              searchPlaceholder="Filter by drawing no., order or customer"
               searchParam="q"
               empty={{
                 title: s.n === 8 ? "No finished jobs yet" : `Nothing at ${s.name.toLowerCase()}`,
@@ -321,21 +554,42 @@ export default function ProcessPage() {
               }}
               columns={[
                 {
-                  header: "Job",
+                  header: "Drawing no.",
                   cell: (d) => (
-                    <div className="min-w-[160px]">
-                      <div className="font-medium">{d.drawing_name}</div>
-                      <div className="text-sm text-ink-3 tnum">{[d.part_number, d.drawing_id].filter(Boolean).join(" · ")}</div>
+                    <div className="min-w-[150px]">
+                      <div className="whitespace-nowrap font-semibold tnum">{jobName(d)}</div>
+                      <div className="text-sm text-ink-3">{d.part_number ? d.drawing_name : d.drawing_id}</div>
                     </div>
                   ),
+                },
+                {
+                  header: "Job card",
+                  cell: (d) =>
+                    d.job_card_id ? (
+                      <Link to={`/job-cards/${d.job_card_id}`} className="block hover:underline">
+                        <Progress done={d.job_card_done} total={d.job_card_required} />
+                      </Link>
+                    ) : can("jobcards.manage") ? (
+                      <Button size="sm" variant="ghost" asChild>
+                        <Link to={`/job-cards/new?drawing=${d.drawing_id}`}>
+                          <Plus /> Create
+                        </Link>
+                      </Button>
+                    ) : (
+                      <Nil>None yet</Nil>
+                    ),
                 },
                 {
                   header: "Order",
                   cell: (d) => (
                     <div>
-                      <Link to={`/purchase/${d.po_id}`} className="tnum hover:underline">
-                        {d.po_id}
-                      </Link>
+                      {can("orders.view") ? (
+                        <Link to={`/purchase/${d.po_id}`} className="tnum hover:underline">
+                          {d.po_id}
+                        </Link>
+                      ) : (
+                        <span className="tnum">{d.po_id}</span>
+                      )}
                       {customerPo(d.po_id) && <span className="text-sm text-ink-3 tnum"> · PO {customerPo(d.po_id)}</span>}
                       <div className="text-sm text-ink-3">{d.company_name}</div>
                     </div>
@@ -376,6 +630,11 @@ export default function ProcessPage() {
                       {s.n < 8 && canMove(s.n) && (
                         <Button size="sm" variant="outline" onClick={() => setWorking(d)}>
                           {s.n === 7 ? "Check" : "Complete"} <ArrowRight />
+                        </Button>
+                      )}
+                      {s.n < 8 && !canMove(s.n) && d.job_card_id && !!user?.process_ids.length && (
+                        <Button size="sm" variant="outline" onClick={() => setWorking(d)}>
+                          Fill job card
                         </Button>
                       )}
                       <DropdownMenu>

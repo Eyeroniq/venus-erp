@@ -75,7 +75,7 @@ function LineItems({ po, onEdit, onAssign }: { po: PurchaseOrderDetail; onEdit: 
       <TableHeader>
         <TableRow>
           <TableHead>Item</TableHead>
-          <TableHead>Part</TableHead>
+          <TableHead>Drawing no.</TableHead>
           <TableHead className="text-right">Qty</TableHead>
           <TableHead className="text-right">Rate</TableHead>
           <TableHead className="text-right">Amount</TableHead>
@@ -95,9 +95,9 @@ function LineItems({ po, onEdit, onAssign }: { po: PurchaseOrderDetail; onEdit: 
             <TableRow key={d.drawing_id}>
               <TableCell className="whitespace-nowrap tnum text-ink-3">{d.item_no ?? d.drawing_id}</TableCell>
               <TableCell>
-                <div className="font-medium">{d.drawing_name}</div>
-                <div className="text-sm text-ink-3 tnum">
-                  {[d.part_number, d.drawing_id, d.hsn_code && `HSN ${d.hsn_code}`].filter(Boolean).join(" · ")}
+                <div className="whitespace-nowrap font-semibold tnum">{d.part_number || d.drawing_name}</div>
+                <div className="text-sm text-ink-3">
+                  {[d.part_number && d.drawing_name, d.hsn_code && `HSN ${d.hsn_code}`].filter(Boolean).join(" · ")}
                 </div>
               </TableCell>
               <TableCell className="whitespace-nowrap text-right font-medium tnum">

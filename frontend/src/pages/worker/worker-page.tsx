@@ -8,12 +8,13 @@ import { useAuth } from "@/lib/auth"
 import { useTasks, useUsers } from "@/lib/queries"
 
 export default function WorkerPage() {
-  const { user } = useAuth()
+  const { user, can } = useAuth()
   const [params, setParams] = useSearchParams()
-  const viewing = params.get("user") ?? user?.user_id ?? ""
+  const canSeeOthers = can("employees.view") && can("production.view")
+  const viewing = (canSeeOthers && params.get("user")) || user?.user_id || ""
   const tab = params.get("tab") ?? "open"
   const isSelf = viewing === user?.user_id
-  const { data: users = [] } = useUsers(true)
+  const { data: users = [] } = useUsers(true, canSeeOthers)
   const q = useTasks(isSelf ? { mine: true } : { user_id: viewing })
   const tasks = q.data
   const person = isSelf ? user : users.find((u) => u.user_id === viewing)
@@ -38,6 +39,7 @@ export default function WorkerPage() {
         title={isSelf ? "My work" : (person?.full_name ?? person?.username ?? viewing)}
         description={isSelf ? "Your production tasks. Mark each one done when the operation is finished and QA will inspect it." : `${person?.position ?? person?.group_name ?? ""}. Tasks assigned to them.`}
         actions={
+          canSeeOthers && (
           <Select value={viewing} onValueChange={(v) => setParam("user", v === user?.user_id ? null : v)}>
             <SelectTrigger className="w-[260px]" aria-label="Show tasks for">
               <SelectValue placeholder="Choose a person" />
@@ -53,6 +55,7 @@ export default function WorkerPage() {
                 ))}
             </SelectContent>
           </Select>
+          )
         }
       />
       <Metrics>

@@ -9,6 +9,14 @@ def pct(done: int, total: int) -> int:
     return round(done * 100 / total) if total else 0
 
 
+def _job_card_progress(d: models.Drawing) -> dict:
+    jc = d.__dict__.get("job_card")  # only when loaded; never triggers a lazy load
+    if not jc:
+        return {}
+    req = [o for o in jc.operations if o.required]
+    return {"job_card_id": jc.job_card_id, "job_card_required": len(req), "job_card_done": sum(1 for o in req if o.done)}
+
+
 def drawing_out(d: models.Drawing) -> schemas.DrawingOut:
     total = len(d.tasks)
     done = sum(1 for t in d.tasks if t.status)
@@ -38,6 +46,7 @@ def drawing_out(d: models.Drawing) -> schemas.DrawingOut:
         stage_name=schemas.STAGES.get(d.stage, str(d.stage)),
         stage_details=dict(d.stage_details or {}),
         stage_updated_at=d.stage_updated_at,
+        **_job_card_progress(d),
     )
 
 

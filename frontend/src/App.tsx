@@ -2,7 +2,8 @@ import { useEffect } from "react"
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom"
 import { Loader2 } from "lucide-react"
 import { ErrorBoundary } from "@/components/error-boundary"
-import { AppShell } from "@/components/app-shell"
+import { AppShell, homeFor } from "@/components/app-shell"
+import type { Permission } from "@/lib/types"
 import { SlowHint } from "@/components/slow-hint"
 import { useAuth } from "@/lib/auth"
 import LoginPage from "@/pages/login"
@@ -50,32 +51,48 @@ function RequireAuth() {
   )
 }
 
+/** pages a group may not open say so and offer the way back to their own work */
+function Guard({ p, children }: { p: Permission; children: React.ReactNode }) {
+  const { can } = useAuth()
+  return (
+    <RequirePermission permission={p} back={homeFor(can)}>
+      {children}
+    </RequirePermission>
+  )
+}
+
+/** the dashboard for those who may see business figures; everyone else goes to their work */
+function HomePage() {
+  const { can } = useAuth()
+  return can("dashboard.view") ? <DashboardPage /> : <Navigate to={homeFor(can)} replace />
+}
+
 export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route element={<RequireAuth />}>
-        <Route index element={<DashboardPage />} />
-        <Route path="purchase" element={<PurchasePage />} />
+        <Route index element={<HomePage />} />
+        <Route path="purchase" element={<Guard p="orders.view"><PurchasePage /></Guard>} />
         <Route path="purchase/create" element={<RequirePermission permission="orders.write" back="/purchase"><CreatePurchaseOrderPage /></RequirePermission>} />
-        <Route path="purchase/:poId" element={<PurchaseOrderDetailPage />} />
-        <Route path="inventory" element={<InventoryPage />} />
+        <Route path="purchase/:poId" element={<Guard p="orders.view"><PurchaseOrderDetailPage /></Guard>} />
+        <Route path="inventory" element={<Guard p="inventory.view"><InventoryPage /></Guard>} />
         <Route path="inventory/add" element={<RequirePermission permission="inventory.write" back="/inventory"><AddInventoryItemPage /></RequirePermission>} />
-        <Route path="production" element={<ProductionPage />} />
-        <Route path="process" element={<ProcessPage />} />
-        <Route path="job-cards" element={<JobCardsPage />} />
+        <Route path="production" element={<Guard p="production.view"><ProductionPage /></Guard>} />
+        <Route path="process" element={<Guard p="process.view"><ProcessPage /></Guard>} />
+        <Route path="job-cards" element={<Guard p="jobcards.view"><JobCardsPage /></Guard>} />
         <Route path="job-cards/new" element={<RequirePermission permission="jobcards.manage" back="/job-cards"><NewJobCardPage /></RequirePermission>} />
-        <Route path="job-cards/:id" element={<JobCardViewPage />} />
+        <Route path="job-cards/:id" element={<Guard p="jobcards.view"><JobCardViewPage /></Guard>} />
         <Route path="job-cards/:id/edit" element={<RequirePermission permission="jobcards.manage" back="/job-cards"><EditJobCardPage /></RequirePermission>} />
-        <Route path="quality" element={<QualityPage />} />
-        <Route path="hr" element={<HRPage />} />
+        <Route path="quality" element={<Guard p="quality.view"><QualityPage /></Guard>} />
+        <Route path="hr" element={<Guard p="employees.view"><HRPage /></Guard>} />
         <Route path="hr/add-employee" element={<RequirePermission permission="users.manage" back="/hr"><AddEmployeePage /></RequirePermission>} />
         <Route path="worker" element={<WorkerPage />} />
-        <Route path="admin" element={<AdminPage />} />
-        <Route path="accounts" element={<ComingSoonPage title="Accounts Management" />} />
-        <Route path="reports/financial" element={<ComingSoonPage title="Financial Reports" />} />
-        <Route path="reports/inventory" element={<ComingSoonPage title="Inventory Reports" />} />
-        <Route path="reports/production" element={<ComingSoonPage title="Production Reports" />} />
+        <Route path="admin" element={<Guard p="settings.manage"><AdminPage /></Guard>} />
+        <Route path="accounts" element={<Guard p="dashboard.view"><ComingSoonPage title="Accounts Management" /></Guard>} />
+        <Route path="reports/financial" element={<Guard p="dashboard.view"><ComingSoonPage title="Financial Reports" /></Guard>} />
+        <Route path="reports/inventory" element={<Guard p="inventory.view"><ComingSoonPage title="Inventory Reports" /></Guard>} />
+        <Route path="reports/production" element={<Guard p="production.view"><ComingSoonPage title="Production Reports" /></Guard>} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

@@ -27,6 +27,15 @@ const WHY: Record<string, string> = {
   "inventory.write": "add inventory items",
   "users.manage": "add employees",
   "jobcards.manage": "create or edit job cards",
+  "dashboard.view": "see the dashboard and business figures",
+  "orders.view": "see purchase orders",
+  "process.view": "see the process stages",
+  "production.view": "see production planning",
+  "quality.view": "see quality issues",
+  "inventory.view": "see inventory",
+  "employees.view": "see employees",
+  "jobcards.view": "see job cards",
+  "settings.manage": "change settings",
 }
 
 /** Renders the page only for groups holding `permission`; otherwise says why and where to go. */
@@ -35,10 +44,10 @@ export function RequirePermission({ permission, back, children }: { permission: 
   if (can(permission)) return <>{children}</>
   return (
     <Page>
-      <PageHeader title="Not available for your group" />
+      <PageHeader title="Not available for your group" description="Access is set by your group. Pages you can use are in the menu on the left." />
       <Empty
         title={`Your group (${user?.group_name}) cannot ${WHY[permission] ?? "do this"}.`}
-        description="Ask an admin to change your group if you need this. You can still view everything."
+        description="Ask an admin to change your group if you need this."
         action={
           <Button size="sm" variant="outline" asChild>
             <Link to={back}>Go back</Link>

@@ -27,11 +27,11 @@ function ProductionOrders({ onAssign }: { onAssign: (drawingId: string) => void 
   const { can } = useAuth()
   const columns: Column<Drawing>[] = [
     {
-      header: "Drawing",
+      header: "Drawing no.",
       cell: (d) => (
         <div className="min-w-[160px]">
-          <div className="font-medium">{d.drawing_name}</div>
-          <div className="text-sm text-ink-3 tnum">{[d.part_number, d.drawing_id].filter(Boolean).join(" · ")}</div>
+          <div className="whitespace-nowrap font-semibold tnum">{d.part_number || d.drawing_name}</div>
+          <div className="text-sm text-ink-3">{d.part_number ? d.drawing_name : d.drawing_id}</div>
         </div>
       ),
     },

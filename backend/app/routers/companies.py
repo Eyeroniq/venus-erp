@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app import schemas
 from app.database import get_db
 from app.models import Company, PurchaseOrder
-from app.security import get_current_user, require
+from app.security import get_current_user, require, require_any
 
 router = APIRouter(prefix="/api/companies", tags=["companies"], dependencies=[Depends(get_current_user)])
 
@@ -35,12 +35,12 @@ def _with_counts(db: Session, companies: list[Company]) -> list[schemas.CompanyO
     return out
 
 
-@router.get("", response_model=list[schemas.CompanyOut])
+@router.get("", response_model=list[schemas.CompanyOut], dependencies=[Depends(require_any("orders.view", "orders.write"))])
 def list_companies(db: Session = Depends(get_db)):
     return _with_counts(db, list(db.scalars(select(Company).order_by(Company.company_id))))
 
 
-@router.get("/{company_id}", response_model=schemas.CompanyOut)
+@router.get("/{company_id}", response_model=schemas.CompanyOut, dependencies=[Depends(require_any("orders.view", "orders.write"))])
 def get_company(company_id: str, db: Session = Depends(get_db)):
     c = db.get(Company, company_id)
     if not c:

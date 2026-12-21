@@ -52,9 +52,9 @@ def test_job_card_flow_with_operator_roles_and_drawing(client):
         "operations": [
             {"process_id": cutting["process_id"], "machine_name": "Cutting Mc.", "process_name": "Cutting", "sequence_no": 1,
              "operator_id": w.json()["user_id"], "required_dimension": "105 x 50 x 20", "observation": "106 x 50 x 20",
-             "qty_inspected": 8, "qty_accepted": 8, "remarks": "Checked"},
+             "qty_inspected": 8, "qty_accepted": 8, "remarks": "Checked", "required": True, "done": True},
             {"process_id": lathe["process_id"], "machine_name": "Lathe Mc.", "process_name": "Machining", "sequence_no": 2,
-             "required_dimension": "OD 35"},
+             "required_dimension": "OD 35", "required": True},
             {"machine_name": "Buffing Mc.", "process_name": "Buffing"},  # typed in by hand
         ],
     }
@@ -64,7 +64,9 @@ def test_job_card_flow_with_operator_roles_and_drawing(client):
     assert jc["job_card_id"].startswith("JC-") and jc["drawing_number"] == "8-101-870-035"
     assert [o["sr_no"] for o in jc["operations"]] == [1, 2, 3]
     assert jc["operations"][0]["operator_name"] == "Rakesh"  # filled from the user
-    assert jc["operation_count"] == 3 and jc["operations_done"] == 1 and jc["status"] == "In progress"
+    # progress counts the rows the job needs: 2 needed, 1 done; stages come from the process list
+    assert jc["operation_count"] == 2 and jc["operations_done"] == 1 and jc["status"] == "In progress"
+    assert [o["stage"] for o in jc["operations"]] == [1, 2, None]
     assert jc["has_drawing"] is False
 
     # attach the drawing; anyone can view it
