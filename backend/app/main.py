@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.config import get_settings
 from app.database import engine
-from app.routers import auth, companies, inventory, lookups, purchase_orders, quality, stats, tasks, users
+from app.routers import auth, companies, inventory, job_cards, lookups, purchase_orders, quality, stats, tasks, users
 
 app = FastAPI(title="Venus Engineering ERP API", version="1.0.0")
 
@@ -26,7 +26,7 @@ def integrity_error_handler(_: Request, exc: IntegrityError):
     return JSONResponse(status_code=409, content={"detail": detail})
 
 
-for r in (auth, lookups, companies, purchase_orders, tasks, inventory, users, quality, stats):
+for r in (auth, lookups, companies, purchase_orders, tasks, inventory, users, quality, stats, job_cards):
     app.include_router(r.router)
 
 

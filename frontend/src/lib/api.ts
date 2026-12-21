@@ -57,10 +57,17 @@ export const api = {
   get: <T>(path: string) => request<T>("GET", path),
   post: <T>(path: string, body?: unknown) => request<T>("POST", path, body ?? {}),
   /** multipart upload of one file under the field name `file` */
-  upload: <T>(path: string, file: File) => {
+  upload: <T>(path: string, file: File, method: "POST" | "PUT" = "POST") => {
     const fd = new FormData()
     fd.append("file", file)
-    return request<T>("POST", path, undefined, fd)
+    return request<T>(method, path, undefined, fd)
+  },
+  /** authenticated binary download (e.g. a drawing PDF) */
+  blob: async (path: string): Promise<Blob> => {
+    const token = tokenStore.get()
+    const res = await fetch(`${API_BASE}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+    if (!res.ok) throw new ApiError(res.status, res.status === 404 ? "No drawing attached" : `${res.status} ${res.statusText}`)
+    return res.blob()
   },
   patch: <T>(path: string, body: unknown) => request<T>("PATCH", path, body),
   del: (path: string) => request<void>("DELETE", path),

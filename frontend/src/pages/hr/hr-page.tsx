@@ -39,6 +39,7 @@ function EditEmployeeDialog({ user, onClose }: { user: User | null; onClose: () 
         if (!isAdmin) {
           delete body.user_group
           delete body.is_active
+          delete (body as { process_ids?: number[] }).process_ids
         }
         update.mutate({ id: user.user_id, ...body }, { onSuccess: onClose })
       }}
@@ -73,7 +74,19 @@ function EmployeeTable({ users, isLoading, error, onRetry, emptyTitle }: { users
         </div>
       ),
     },
-    { header: "Position", cell: (u) => u.position ?? <Nil>Not set</Nil> },
+    {
+      header: "Position",
+      cell: (u) => (
+        <div className="max-w-[240px]">
+          <div>{u.position ?? <Nil>Not set</Nil>}</div>
+          {u.process_names.length > 0 && (
+            <div className="truncate text-sm text-ink-3" title={u.process_names.join(", ")}>
+              Runs {u.process_names.map((n) => n.split(": ")[1]).join(", ")}
+            </div>
+          )}
+        </div>
+      ),
+    },
     { header: "Group", cell: (u) => <Pill tone={GROUP_TONE[u.group_name] ?? "neutral"}>{u.group_name}</Pill> },
     {
       header: "Contact",

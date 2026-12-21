@@ -1,14 +1,15 @@
 import { useState } from "react"
 import { Link } from "react-router-dom"
-import { Plus, Trash2 } from "lucide-react"
+import { Pencil, Plus, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Field, Loading, Nil, Page, PageHeader, Section } from "@/components/common"
+import { Field, Loading, Nil, Page, PageHeader, Pill, Section } from "@/components/common"
 import { DataTable } from "@/components/data-table"
 import { useConfirm } from "@/components/confirm-dialog"
 import { FormDialog } from "@/components/erp-forms"
 import { useAuth } from "@/lib/auth"
-import { useCreateTaskType, useDeleteTaskType, useProductionStats, useTaskTypes, useUserGroups, useUsers } from "@/lib/queries"
+import { useCreateProcess, useCreateTaskType, useDeleteProcess, useDeleteTaskType, useProcesses, useProductionStats, useTaskTypes, useUpdateProcess, useUserGroups, useUsers } from "@/lib/queries"
+import type { Process } from "@/lib/types"
 
 export default function AdminPage() {
   const { can } = useAuth()
@@ -110,6 +111,7 @@ export default function AdminPage() {
           </p>
         </Section>
       </div>
+      <ProcessesSection editable={isAdmin} />
       <FormDialog
         open={open}
         onOpenChange={setOpen}
@@ -126,5 +128,110 @@ export default function AdminPage() {
         </Field>
       </FormDialog>
     </Page>
+  )
+}
+
+function ProcessesSection({ editable }: { editable: boolean }) {
+  const q = useProcesses(true)
+  const create = useCreateProcess()
+  const update = useUpdateProcess()
+  const del = useDeleteProcess()
+  const confirm = useConfirm()
+  const [dialog, setDialog] = useState<{ open: boolean; p: Process | null }>({ open: false, p: null })
+  const [machine, setMachine] = useState("")
+  const [process, setProcess] = useState("")
+  const openDialog = (p: Process | null) => {
+    setMachine(p?.machine_name ?? "")
+    setProcess(p?.process_name ?? "")
+    setDialog({ open: true, p })
+  }
+  return (
+    <Section
+      title="Job card processes"
+      description="Machine and process rows used on job cards. People are assigned the ones they can run in Employees; those are their operator roles."
+      actions={
+        editable && (
+          <Button size="sm" variant="outline" onClick={() => openDialog(null)}>
+            <Plus /> Add process
+          </Button>
+        )
+      }
+    >
+      <DataTable
+        rows={q.data}
+        isLoading={q.isLoading}
+        error={q.error}
+        onRetry={() => q.refetch()}
+        rowKey={(p) => String(p.process_id)}
+        pageSize={40}
+        searchText={(p) => `${p.machine_name} ${p.process_name}`}
+        searchPlaceholder="Filter processes"
+        rowClassName={(p) => (p.is_active ? undefined : "text-ink-3")}
+        empty={{ title: "No processes yet", description: "Add the machine operations your shop performs." }}
+        columns={[
+          { header: "Machine", cell: (p) => p.machine_name },
+          { header: "Process", cell: (p) => <span className="font-medium">{p.process_name}</span> },
+          { header: "Qualified operators", numeric: true, cell: (p) => <span className="tnum">{p.operator_count}</span> },
+          { header: "Status", cell: (p) => (p.is_active ? <Pill tone="success">In use</Pill> : <Pill tone="neutral">Hidden</Pill>) },
+          {
+            header: <span className="sr-only">Actions</span>,
+            className: "text-right",
+            cell: (p) =>
+              editable ? (
+                <div className="flex justify-end gap-1">
+                  <Button size="icon-sm" variant="ghost" aria-label={`Edit ${p.process_name}`} onClick={() => openDialog(p)}>
+                    <Pencil />
+                  </Button>
+                  {p.is_active ? (
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label={`Remove ${p.process_name}`}
+                      onClick={async () => {
+                        if (
+                          await confirm({
+                            title: `Remove ${p.machine_name}: ${p.process_name}?`,
+                            description: "If job cards already use it, it is hidden from new cards instead of deleted, so old cards stay readable.",
+                            confirmLabel: "Remove process",
+                            destructive: true,
+                          })
+                        )
+                          del.mutate(p.process_id)
+                      }}
+                    >
+                      <Trash2 />
+                    </Button>
+                  ) : (
+                    <Button size="sm" variant="ghost" onClick={() => update.mutate({ id: p.process_id, is_active: true })}>
+                      Restore
+                    </Button>
+                  )}
+                </div>
+              ) : null,
+          },
+        ]}
+      />
+      <FormDialog
+        open={dialog.open}
+        onOpenChange={(o) => setDialog({ ...dialog, open: o })}
+        title={dialog.p ? "Edit process" : "Add process"}
+        submitLabel={dialog.p ? "Save" : "Add process"}
+        busy={create.isPending || update.isPending}
+        onSubmit={() => {
+          const done = { onSuccess: () => setDialog({ open: false, p: null }) }
+          if (dialog.p) update.mutate({ id: dialog.p.process_id, machine_name: machine, process_name: process }, done)
+          else create.mutate({ machine_name: machine, process_name: process }, done)
+        }}
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Machine" required htmlFor="pr-machine">
+            <Input id="pr-machine" value={machine} onChange={(e) => setMachine(e.target.value)} placeholder="Lathe Mc." required />
+          </Field>
+          <Field label="Process" required htmlFor="pr-process">
+            <Input id="pr-process" value={process} onChange={(e) => setProcess(e.target.value)} placeholder="Threading" required />
+          </Field>
+        </div>
+      </FormDialog>
+    </Section>
   )
 }

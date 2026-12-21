@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom"
 import { format, parseISO } from "date-fns"
-import { ArrowRight, Download, Plus } from "lucide-react"
+import { ArrowRight, ClipboardCheck, Download, Plus } from "lucide-react"
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 import { Button } from "@/components/ui/button"
 import { Empty, ErrorState, Loading, Metric, Metrics, Page, PageHeader, Pill, Progress, Section, severityTone, type Tone } from "@/components/common"
@@ -9,7 +9,8 @@ import { api } from "@/lib/api"
 import { tooltipProps, useChartColors } from "@/lib/chart"
 import { daysUntil, dueLabel, fmtDate, fmtMoney, fmtNumber } from "@/lib/format"
 import { useAuth } from "@/lib/auth"
-import { useOverview, useProductionStats, usePurchaseOrders, useQualityStats } from "@/lib/queries"
+import { useJobCards, useOverview, useProductionStats, usePurchaseOrders, useQualityStats } from "@/lib/queries"
+import { jobCardTone } from "@/pages/job-cards/job-cards-page"
 import type { PurchaseOrder } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -92,6 +93,13 @@ export default function DashboardPage() {
             <Button variant="outline" onClick={downloadOrdersCsv}>
               <Download /> Export orders
             </Button>
+            {can("jobcards.manage") && (
+              <Button variant="outline" asChild>
+                <Link to="/job-cards/new">
+                  <ClipboardCheck /> New job card
+                </Link>
+              </Button>
+            )}
             {can("orders.write") && (
               <Button asChild>
                 <Link to="/purchase/create">
@@ -235,6 +243,8 @@ export default function DashboardPage() {
         </Section>
       </div>
 
+      <RecentJobCards />
+
       <div className="grid gap-10 lg:grid-cols-2">
         <Section title="Throughput" description="Tasks completed per day over the last 14 days, against tasks created.">
           {overview.isLoading ? (
@@ -302,5 +312,65 @@ export default function DashboardPage() {
         </Section>
       </div>
     </Page>
+  )
+}
+
+function RecentJobCards() {
+  const { can } = useAuth()
+  const q = useJobCards()
+  return (
+    <Section
+      title="Job cards"
+      description="Latest cards, named by drawing number. Open one to see its drawing and every process."
+      actions={
+        <>
+          <Button variant="ghost" size="sm" asChild>
+            <Link to="/job-cards">
+              All job cards <ArrowRight />
+            </Link>
+          </Button>
+          {can("jobcards.manage") && (
+            <Button size="sm" variant="outline" asChild>
+              <Link to="/job-cards/new">
+                <Plus /> New job card
+              </Link>
+            </Button>
+          )}
+        </>
+      }
+    >
+      <DataTable
+        rows={q.data?.slice(0, 6)}
+        isLoading={q.isLoading}
+        error={q.error}
+        onRetry={() => q.refetch()}
+        rowKey={(j) => j.job_card_id}
+        pageSize={6}
+        empty={{
+          title: "No job cards yet",
+          description: can("jobcards.manage") ? "Create a card for each part batch: drawing, processes, operators and inspection." : "Job cards appear here once an admin creates them.",
+          action: can("jobcards.manage") && (
+            <Button size="sm" asChild>
+              <Link to="/job-cards/new">New job card</Link>
+            </Button>
+          ),
+        }}
+        columns={[
+          {
+            header: "Drawing number",
+            cell: (j) => (
+              <Link to={`/job-cards/${j.job_card_id}`} className="group block">
+                <span className="whitespace-nowrap font-medium tnum group-hover:underline">{j.drawing_number}</span>
+                <span className="block text-sm text-ink-3">{j.part_name ?? j.job_card_id}</span>
+              </Link>
+            ),
+          },
+          { header: "Customer", cell: (j) => j.customer_name ?? <span className="text-ink-3">Not set</span> },
+          { header: "Qty", numeric: true, cell: (j) => <span className="tnum">{fmtNumber(j.quantity)}</span> },
+          { header: "Processes", cell: (j) => <Progress done={j.operations_done} total={j.operation_count} /> },
+          { header: "Status", cell: (j) => <Pill tone={jobCardTone(j.status)}>{j.status}</Pill> },
+        ]}
+      />
+    </Section>
   )
 }

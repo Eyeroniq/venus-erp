@@ -216,6 +216,7 @@ class UserCreate(BaseModel):
     username: str = Field(min_length=3)
     password: str = Field(min_length=6)
     user_group: int
+    process_ids: list[int] = []
     full_name: str | None = None
     email: str | None = None
     position: str | None = None
@@ -226,6 +227,7 @@ class UserCreate(BaseModel):
 class UserUpdate(BaseModel):
     password: str | None = Field(default=None, min_length=6)
     user_group: int | None = None
+    process_ids: list[int] | None = None
     full_name: str | None = None
     email: str | None = None
     position: str | None = None
@@ -246,6 +248,9 @@ class UserOut(BaseModel):
     created_at: datetime
     last_login: datetime | None
     open_tasks: int = 0
+    # operator roles: processes this person is qualified to run
+    process_ids: list[int] = []
+    process_names: list[str] = []
 
 
 class MeOut(UserOut):
@@ -386,3 +391,130 @@ class QualityIssueOut(BaseModel):
     status: str
     created_at: datetime
     resolved_at: datetime | None
+
+
+# ---------- processes (operator roles) ----------
+class ProcessIn(BaseModel):
+    machine_name: str = Field(min_length=1)
+    process_name: str = Field(min_length=1)
+
+
+class ProcessUpdate(BaseModel):
+    machine_name: str | None = Field(default=None, min_length=1)
+    process_name: str | None = Field(default=None, min_length=1)
+    is_active: bool | None = None
+    sort_order: int | None = None
+
+
+class ProcessOut(ORM):
+    process_id: int
+    machine_name: str
+    process_name: str
+    sort_order: int
+    is_active: bool
+    operator_count: int = 0
+
+
+# ---------- job cards ----------
+SURFACE_TREATMENTS = [
+    "Blackodising", "ENP", "Zinc Plating", "Nickel Plating", "Hard Chrome Plating",
+    "CED Coating", "Painting", "Anodising", "Hard Anodising",
+]
+
+
+class JobCardOperationIn(BaseModel):
+    sequence_no: int | None = None
+    process_id: int | None = None
+    machine_name: str = Field(min_length=1)
+    process_name: str = Field(min_length=1)
+    operator_id: str | None = None
+    operator_name: str | None = None
+    work_date: date | None = None
+    required_dimension: str | None = None
+    observation: str | None = None
+    qty_inspected: float | None = Field(default=None, ge=0)
+    qty_accepted: float | None = Field(default=None, ge=0)
+    qty_rework: float | None = Field(default=None, ge=0)
+    qty_rejected: float | None = Field(default=None, ge=0)
+    remarks: str | None = None
+
+
+class JobCardOperationOut(JobCardOperationIn):
+    operation_id: int
+    sr_no: int
+
+
+class JobCardFields(BaseModel):
+    drawing_number: str = Field(min_length=1)
+    part_name: str | None = None
+    revision: str | None = None
+    company_id: str | None = None
+    customer_name: str | None = None
+    po_id: str | None = None
+    drawing_id: str | None = None
+    po_number: str | None = None
+    quantity: float = Field(default=1, gt=0)
+    estimated_time: str | None = None
+    start_date: date | None = None
+    completion_date: date | None = None
+    format_no: str = "VE/QA/04"
+    surface_treatments: list[str] = []
+    surface_treatment_other: str | None = None
+    machine_down_time: str | None = None
+    prepared_by: str | None = None
+    inspected_by: str | None = None
+    approved_by: str | None = None
+    notes: str | None = None
+
+
+class JobCardCreate(JobCardFields):
+    operations: list[JobCardOperationIn] = []
+
+
+class JobCardUpdate(BaseModel):
+    drawing_number: str | None = Field(default=None, min_length=1)
+    part_name: str | None = None
+    revision: str | None = None
+    company_id: str | None = None
+    customer_name: str | None = None
+    po_id: str | None = None
+    drawing_id: str | None = None
+    po_number: str | None = None
+    quantity: float | None = Field(default=None, gt=0)
+    estimated_time: str | None = None
+    start_date: date | None = None
+    completion_date: date | None = None
+    format_no: str | None = None
+    surface_treatments: list[str] | None = None
+    surface_treatment_other: str | None = None
+    machine_down_time: str | None = None
+    prepared_by: str | None = None
+    inspected_by: str | None = None
+    approved_by: str | None = None
+    notes: str | None = None
+    # when given, replaces all rows
+    operations: list[JobCardOperationIn] | None = None
+
+
+class JobCardSummary(BaseModel):
+    job_card_id: str
+    drawing_number: str
+    part_name: str | None
+    customer_name: str | None
+    po_number: str | None
+    po_id: str | None
+    quantity: float
+    start_date: date | None
+    completion_date: date | None
+    status: str
+    operation_count: int
+    operations_done: int
+    has_drawing: bool
+    drawing_file_name: str | None
+    created_by_name: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class JobCardOut(JobCardFields, JobCardSummary):
+    operations: list[JobCardOperationOut]

@@ -26,6 +26,7 @@ const WHY: Record<string, string> = {
   "orders.write": "create or edit purchase orders",
   "inventory.write": "add inventory items",
   "users.manage": "add employees",
+  "jobcards.manage": "create or edit job cards",
 }
 
 /** Renders the page only for groups holding `permission`; otherwise says why and where to go. */

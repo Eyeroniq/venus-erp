@@ -2,7 +2,9 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { Field } from "@/components/common"
-import { useUserGroups } from "@/lib/queries"
+import { useMemo } from "react"
+import { Checkbox } from "@/components/ui/checkbox"
+import { useProcesses, useUserGroups } from "@/lib/queries"
 import type { User } from "@/lib/types"
 
 export interface EmployeeFormState {
@@ -14,6 +16,7 @@ export interface EmployeeFormState {
   email: string
   phone_number: string
   is_active: boolean
+  process_ids: number[]
 }
 
 export const employeeFromUser = (u?: User | null): EmployeeFormState => ({
@@ -25,6 +28,7 @@ export const employeeFromUser = (u?: User | null): EmployeeFormState => ({
   email: u?.email ?? "",
   phone_number: u?.phone_number ?? "",
   is_active: u?.is_active ?? true,
+  process_ids: u?.process_ids ?? [],
 })
 
 export function EmployeeFields({
@@ -89,7 +93,42 @@ export function EmployeeFields({
           </Field>
         )}
       </div>
+      {canManage && <OperatorRoles value={form.process_ids} onChange={(ids) => setForm({ ...form, process_ids: ids })} />}
     </div>
+  )
+}
+
+/** Operator roles: which processes this person is qualified to run. */
+function OperatorRoles({ value, onChange }: { value: number[]; onChange: (ids: number[]) => void }) {
+  const { data: processes = [] } = useProcesses()
+  const byMachine = useMemo(() => {
+    const m = new Map<string, typeof processes>()
+    for (const p of processes) m.set(p.machine_name, [...(m.get(p.machine_name) ?? []), p])
+    return [...m.entries()]
+  }, [processes])
+  return (
+    <fieldset className="space-y-2">
+      <legend className="text-sm font-medium text-ink-2">
+        Operations this person can run <span className="text-ink-3">({value.length} selected)</span>
+      </legend>
+      <p className="text-sm text-ink-3">They are suggested first as the operator for these rows on job cards. Add new processes in Settings.</p>
+      <div className="grid max-h-64 gap-x-6 gap-y-3 overflow-y-auto rounded-lg border border-rule p-3 sm:grid-cols-2 lg:grid-cols-3">
+        {byMachine.map(([machine, list]) => (
+          <div key={machine}>
+            <div className="mb-1 text-sm font-medium text-ink-3">{machine}</div>
+            {list.map((p) => (
+              <label key={p.process_id} className="flex items-center gap-2 py-0.5 text-base">
+                <Checkbox
+                  checked={value.includes(p.process_id)}
+                  onCheckedChange={(c) => onChange(c ? [...value, p.process_id] : value.filter((x) => x !== p.process_id))}
+                />
+                {p.process_name}
+              </label>
+            ))}
+          </div>
+        ))}
+      </div>
+    </fieldset>
   )
 }
 
@@ -103,5 +142,6 @@ export function toUserInput(f: EmployeeFormState, editing: boolean) {
     email: f.email.trim() || null,
     phone_number: f.phone_number.trim() || null,
     ...(editing ? { is_active: f.is_active } : {}),
+    process_ids: f.process_ids,
   }
 }

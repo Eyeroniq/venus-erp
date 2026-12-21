@@ -7,6 +7,11 @@ import type {
   InventoryItem,
   OverviewStats,
   ParsedPurchaseOrder,
+  JobCard,
+  JobCardFields,
+  JobCardOperation,
+  JobCardSummary,
+  Process,
   ProductionStats,
   PurchaseOrder,
   PurchaseOrderDetail,
@@ -161,6 +166,7 @@ export interface UserInput {
   username?: string
   password?: string
   user_group?: number
+  process_ids?: number[]
   full_name?: string | null
   email?: string | null
   position?: string | null
@@ -189,3 +195,40 @@ export const useUpdateIssue = () =>
     (q) => `${q.issue_id} is now ${q.status}`,
   )
 export const useDeleteIssue = () => useWrite((id: string) => api.del(`/api/quality-issues/${id}`), "Issue deleted")
+
+// ---------- processes (operator roles) ----------
+export const useProcesses = (includeInactive = false) =>
+  useQuery({ queryKey: ["processes", includeInactive], queryFn: () => api.get<Process[]>(`/api/processes${qs({ include_inactive: includeInactive || undefined })}`) })
+export const useCreateProcess = () =>
+  useWrite((b: { machine_name: string; process_name: string }) => api.post<Process>("/api/processes", b), (p) => `${p.machine_name}: ${p.process_name} added`)
+export const useUpdateProcess = () =>
+  useWrite(({ id, ...b }: { id: number; machine_name?: string; process_name?: string; is_active?: boolean }) => api.patch<Process>(`/api/processes/${id}`, b), (p) => `${p.machine_name}: ${p.process_name} updated`)
+export const useDeleteProcess = () => useWrite((id: number) => api.del(`/api/processes/${id}`), "Process removed")
+
+// ---------- job cards ----------
+export type JobCardInput = Partial<JobCardFields> & { drawing_number: string; operations?: JobCardOperation[] }
+
+export const useJobCards = () => useQuery({ queryKey: ["job-cards"], queryFn: () => api.get<JobCardSummary[]>("/api/job-cards") })
+export const useJobCard = (id: string | undefined) =>
+  useQuery({ queryKey: ["job-cards", id], queryFn: () => api.get<JobCard>(`/api/job-cards/${id}`), enabled: !!id })
+export const useCreateJobCard = () =>
+  useWrite((b: JobCardInput) => api.post<JobCard>("/api/job-cards", b), (j) => `Job card ${j.drawing_number} created`)
+export const useUpdateJobCard = () =>
+  useWrite(({ id, ...b }: Partial<JobCardInput> & { id: string }) => api.patch<JobCard>(`/api/job-cards/${id}`, b), (j) => `Job card ${j.drawing_number} saved`)
+export const useDeleteJobCard = () => useWrite((id: string) => api.del(`/api/job-cards/${id}`), "Job card deleted")
+export const useUploadJobCardDrawing = () =>
+  useWrite(({ id, file }: { id: string; file: File }) => api.upload<JobCard>(`/api/job-cards/${id}/drawing`, file, "PUT"), (j) => `Drawing attached to ${j.drawing_number}`)
+export const useRemoveJobCardDrawing = () =>
+  useWrite((id: string) => api.del(`/api/job-cards/${id}/drawing`), "Drawing removed")
+
+/** The job card's drawing as an object URL (fetched with the user's token). */
+export const useJobCardDrawing = (id: string | undefined, updatedAt: string | undefined, enabled: boolean) =>
+  useQuery({
+    queryKey: ["job-card-drawing", id, updatedAt],
+    queryFn: async () => {
+      const b = await api.blob(`/api/job-cards/${id}/drawing`)
+      return { url: URL.createObjectURL(b), type: b.type }
+    },
+    enabled: !!id && enabled,
+    staleTime: Infinity,
+  })

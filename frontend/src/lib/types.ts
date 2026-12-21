@@ -13,6 +13,9 @@ export interface User {
   created_at: string
   last_login: string | null
   open_tasks: number
+  /** operator roles: processes this person is qualified to run */
+  process_ids: number[]
+  process_names: string[]
 }
 
 export type Permission =
@@ -29,6 +32,7 @@ export type Permission =
   | "quality.manage"
   | "quality.delete"
   | "users.manage"
+  | "jobcards.manage"
   | "settings.manage"
 
 /** The signed-in user, with what their group may do (from /api/auth/me). */
@@ -252,3 +256,91 @@ export interface QualityStats {
   pass_rate: number | null
   avg_resolution_days: number | null
 }
+
+/** A machine + process the shop performs; users hold these as operator roles. */
+export interface Process {
+  process_id: number
+  machine_name: string
+  process_name: string
+  sort_order: number
+  is_active: boolean
+  operator_count: number
+}
+
+export interface JobCardOperation {
+  operation_id?: number
+  sr_no?: number
+  sequence_no: number | null
+  process_id: number | null
+  machine_name: string
+  process_name: string
+  operator_id: string | null
+  operator_name: string | null
+  work_date: string | null
+  required_dimension: string | null
+  observation: string | null
+  qty_inspected: number | null
+  qty_accepted: number | null
+  qty_rework: number | null
+  qty_rejected: number | null
+  remarks: string | null
+}
+
+export interface JobCardSummary {
+  job_card_id: string
+  drawing_number: string
+  part_name: string | null
+  customer_name: string | null
+  po_number: string | null
+  po_id: string | null
+  quantity: number
+  start_date: string | null
+  completion_date: string | null
+  status: "Not started" | "In progress" | "Completed"
+  operation_count: number
+  operations_done: number
+  has_drawing: boolean
+  drawing_file_name: string | null
+  created_by_name: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface JobCardFields {
+  drawing_number: string
+  part_name: string | null
+  revision: string | null
+  company_id: string | null
+  customer_name: string | null
+  po_id: string | null
+  drawing_id: string | null
+  po_number: string | null
+  quantity: number
+  estimated_time: string | null
+  start_date: string | null
+  completion_date: string | null
+  format_no: string
+  surface_treatments: string[]
+  surface_treatment_other: string | null
+  machine_down_time: string | null
+  prepared_by: string | null
+  inspected_by: string | null
+  approved_by: string | null
+  notes: string | null
+}
+
+export interface JobCard extends JobCardFields, JobCardSummary {
+  operations: JobCardOperation[]
+}
+
+export const SURFACE_TREATMENTS = [
+  "Blackodising",
+  "ENP",
+  "Zinc Plating",
+  "Nickel Plating",
+  "Hard Chrome Plating",
+  "CED Coating",
+  "Painting",
+  "Anodising",
+  "Hard Anodising",
+] as const

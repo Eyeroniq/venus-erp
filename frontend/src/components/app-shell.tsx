@@ -8,6 +8,7 @@ import {
   Boxes,
   ChevronRight,
   ChevronsUpDown,
+  ClipboardCheck,
   ClipboardList,
   Factory,
   FileText,
@@ -52,7 +53,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { api } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { initials } from "@/lib/format"
-import type { Drawing, InventoryItem, PurchaseOrder, User } from "@/lib/types"
+import type { Drawing, InventoryItem, JobCardSummary, PurchaseOrder, User } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 // ------------------------------------------------------------------ navigation model
@@ -71,6 +72,7 @@ const NAV: { label: string; items: NavEntry[] }[] = [
     items: [
       { to: "/purchase", label: "Purchase orders", icon: ShoppingCart },
       { to: "/production", label: "Production", icon: Factory },
+      { to: "/job-cards", label: "Job cards", icon: ClipboardCheck },
       { to: "/quality", label: "Quality", icon: ShieldCheck },
       { to: "/inventory", label: "Inventory", icon: Boxes },
     ],
@@ -102,7 +104,7 @@ function crumbsFor(pathname: string): { label: string; to?: string }[] {
   if (!section) return [{ label: "Not found" }]
   if (pathname === section.to) return [{ label: section.label }]
   const rest = parts.slice(section.to.split("/").filter(Boolean).length)
-  const sub: Record<string, string> = { create: "New order", add: "New item", "add-employee": "New employee" }
+  const sub: Record<string, string> = { create: "New order", add: "New item", "add-employee": "New employee", new: "New job card", edit: "Edit" }
   return [{ label: section.label, to: section.to }, ...rest.map((p) => ({ label: sub[p] ?? decodeURIComponent(p) }))]
 }
 
@@ -361,6 +363,7 @@ function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (
   const drawings = useQuery({ queryKey: ["drawings", {}], queryFn: () => api.get<Drawing[]>("/api/drawings"), enabled: open })
   const items = useQuery({ queryKey: ["inventory", {}], queryFn: () => api.get<InventoryItem[]>("/api/inventory"), enabled: open })
   const people = useQuery({ queryKey: ["users", undefined], queryFn: () => api.get<User[]>("/api/users"), enabled: open })
+  const cards = useQuery({ queryKey: ["job-cards"], queryFn: () => api.get<JobCardSummary[]>("/api/job-cards"), enabled: open })
 
   const go = (to: string) => {
     onOpenChange(false)
@@ -372,7 +375,7 @@ function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (
       <CommandInput placeholder="Type a page, order, drawing, item or person" />
       <CommandList>
         <CommandEmpty>Nothing matches. Try an ID such as PO-002 or MAT-001.</CommandEmpty>
-        {(can("orders.write") || can("inventory.write") || can("users.manage")) && (
+        {(can("orders.write") || can("inventory.write") || can("users.manage") || can("jobcards.manage")) && (
           <CommandGroup heading="Create">
             {can("orders.write") && (
               <CommandItem onSelect={() => go("/purchase/create")}>
@@ -382,6 +385,11 @@ function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (
             {can("inventory.write") && (
               <CommandItem onSelect={() => go("/inventory/add")}>
                 <Plus /> New inventory item
+              </CommandItem>
+            )}
+            {can("jobcards.manage") && (
+              <CommandItem onSelect={() => go("/job-cards/new")}>
+                <Plus /> New job card
               </CommandItem>
             )}
             {can("users.manage") && (
@@ -406,6 +414,16 @@ function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (
               <CommandItem key={o.po_id} value={`${o.po_id} ${o.company_name}`} onSelect={() => go(`/purchase/${o.po_id}`)}>
                 <ShoppingCart /> <span className="tnum">{o.po_id}</span> <span className="text-ink-3">{o.company_name}</span>
                 <CommandShortcut>{o.status ? "Completed" : "Open"}</CommandShortcut>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+        {!!cards.data?.length && (
+          <CommandGroup heading="Job cards">
+            {cards.data.map((j) => (
+              <CommandItem key={j.job_card_id} value={`job card ${j.drawing_number} ${j.part_name ?? ""} ${j.job_card_id}`} onSelect={() => go(`/job-cards/${j.job_card_id}`)}>
+                <ClipboardCheck /> <span className="tnum">{j.drawing_number}</span> <span className="text-ink-3">{j.part_name}</span>
+                <CommandShortcut>{j.status}</CommandShortcut>
               </CommandItem>
             ))}
           </CommandGroup>

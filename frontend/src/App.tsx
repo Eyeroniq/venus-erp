@@ -13,6 +13,9 @@ import PurchaseOrderDetailPage from "@/pages/purchase/order-detail"
 import InventoryPage from "@/pages/inventory/inventory-page"
 import AddInventoryItemPage from "@/pages/inventory/add-item"
 import ProductionPage from "@/pages/production/production-page"
+import JobCardsPage from "@/pages/job-cards/job-cards-page"
+import JobCardViewPage from "@/pages/job-cards/job-card-view"
+import { EditJobCardPage, NewJobCardPage } from "@/pages/job-cards/job-card-form"
 import QualityPage from "@/pages/quality/quality-page"
 import HRPage from "@/pages/hr/hr-page"
 import AddEmployeePage from "@/pages/hr/add-employee"
@@ -58,6 +61,10 @@ export default function App() {
         <Route path="inventory" element={<InventoryPage />} />
         <Route path="inventory/add" element={<RequirePermission permission="inventory.write" back="/inventory"><AddInventoryItemPage /></RequirePermission>} />
         <Route path="production" element={<ProductionPage />} />
+        <Route path="job-cards" element={<JobCardsPage />} />
+        <Route path="job-cards/new" element={<RequirePermission permission="jobcards.manage" back="/job-cards"><NewJobCardPage /></RequirePermission>} />
+        <Route path="job-cards/:id" element={<JobCardViewPage />} />
+        <Route path="job-cards/:id/edit" element={<RequirePermission permission="jobcards.manage" back="/job-cards"><EditJobCardPage /></RequirePermission>} />
         <Route path="quality" element={<QualityPage />} />
         <Route path="hr" element={<HRPage />} />
         <Route path="hr/add-employee" element={<RequirePermission permission="users.manage" back="/hr"><AddEmployeePage /></RequirePermission>} />

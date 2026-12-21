@@ -12,6 +12,8 @@ from sqlalchemy import (
     ARRAY,
     BigInteger,
     Boolean,
+    Integer,
+    LargeBinary,
     Column,
     Date,
     DateTime,
@@ -33,6 +35,27 @@ drawing_task_types = Table(
     Column("drawing_id", Text, ForeignKey("drawings.drawing_id", ondelete="CASCADE"), primary_key=True),
     Column("task_type_id", BigInteger, ForeignKey("task_groups.task_type_id", ondelete="CASCADE"), primary_key=True),
 )
+
+
+user_processes = Table(
+    "user_processes",
+    Base.metadata,
+    Column("user_id", Text, ForeignKey("users.user_id", ondelete="CASCADE"), primary_key=True),
+    Column("process_id", BigInteger, ForeignKey("processes.process_id", ondelete="CASCADE"), primary_key=True),
+)
+
+
+class Process(Base):
+    """A machine + process the shop can perform (a row type on the job card)."""
+
+    __tablename__ = "processes"
+
+    process_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    machine_name: Mapped[str] = mapped_column(Text)
+    process_name: Mapped[str] = mapped_column(Text)
+    sort_order: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=NOW)
 
 
 class UserGroup(Base):
@@ -137,6 +160,8 @@ class User(Base):
     last_login: Mapped[datetime | None] = mapped_column(DateTime)
 
     group: Mapped[UserGroup] = relationship()
+    # operator roles: the processes this person is qualified to run
+    processes: Mapped[list[Process]] = relationship(secondary=user_processes, order_by=Process.sort_order)
 
 
 class InventoryItem(Base):
@@ -209,3 +234,67 @@ class QualityIssue(Base):
     task: Mapped[Task | None] = relationship()
     drawing: Mapped[Drawing | None] = relationship()
     reporter: Mapped[User | None] = relationship()
+
+
+class JobCard(Base):
+    """Job card (format VE/QA/04) for one part/drawing batch."""
+
+    __tablename__ = "job_cards"
+
+    job_card_id: Mapped[str] = mapped_column(Text, primary_key=True, server_default=text("generate_job_card_id()"))
+    drawing_number: Mapped[str] = mapped_column(Text)
+    part_name: Mapped[str | None] = mapped_column(Text)
+    revision: Mapped[str | None] = mapped_column(Text)
+    company_id: Mapped[str | None] = mapped_column(Text, ForeignKey("companies.company_id", ondelete="SET NULL"))
+    customer_name: Mapped[str | None] = mapped_column(Text)
+    po_id: Mapped[str | None] = mapped_column(Text, ForeignKey("purchase_orders.po_id", ondelete="SET NULL"))
+    drawing_id: Mapped[str | None] = mapped_column(Text, ForeignKey("drawings.drawing_id", ondelete="SET NULL"))
+    po_number: Mapped[str | None] = mapped_column(Text)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(12, 3), server_default=text("1"))
+    estimated_time: Mapped[str | None] = mapped_column(Text)
+    start_date: Mapped[date | None] = mapped_column(Date)
+    completion_date: Mapped[date | None] = mapped_column(Date)
+    format_no: Mapped[str] = mapped_column(Text, server_default=text("'VE/QA/04'"))
+    surface_treatments: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    surface_treatment_other: Mapped[str | None] = mapped_column(Text)
+    machine_down_time: Mapped[str | None] = mapped_column(Text)
+    prepared_by: Mapped[str | None] = mapped_column(Text)
+    inspected_by: Mapped[str | None] = mapped_column(Text)
+    approved_by: Mapped[str | None] = mapped_column(Text)
+    notes: Mapped[str | None] = mapped_column(Text)
+    drawing_file_name: Mapped[str | None] = mapped_column(Text)
+    drawing_file_type: Mapped[str | None] = mapped_column(Text)
+    drawing_file: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    created_by: Mapped[str | None] = mapped_column(Text, ForeignKey("users.user_id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=NOW)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=NOW)
+
+    company: Mapped[Company | None] = relationship()
+    creator: Mapped[User | None] = relationship()
+    operations: Mapped[list["JobCardOperation"]] = relationship(
+        cascade="all, delete-orphan", passive_deletes=True, order_by="JobCardOperation.sr_no"
+    )
+
+
+class JobCardOperation(Base):
+    """One process row on a job card."""
+
+    __tablename__ = "job_card_operations"
+
+    operation_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    job_card_id: Mapped[str] = mapped_column(Text, ForeignKey("job_cards.job_card_id", ondelete="CASCADE"))
+    sr_no: Mapped[int] = mapped_column(Integer)
+    sequence_no: Mapped[int | None] = mapped_column(Integer)
+    process_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("processes.process_id", ondelete="SET NULL"))
+    machine_name: Mapped[str] = mapped_column(Text)
+    process_name: Mapped[str] = mapped_column(Text)
+    operator_id: Mapped[str | None] = mapped_column(Text, ForeignKey("users.user_id", ondelete="SET NULL"))
+    operator_name: Mapped[str | None] = mapped_column(Text)
+    work_date: Mapped[date | None] = mapped_column(Date)
+    required_dimension: Mapped[str | None] = mapped_column(Text)
+    observation: Mapped[str | None] = mapped_column(Text)
+    qty_inspected: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
+    qty_accepted: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
+    qty_rework: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
+    qty_rejected: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
+    remarks: Mapped[str | None] = mapped_column(Text)

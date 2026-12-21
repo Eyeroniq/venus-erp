@@ -86,6 +86,8 @@ def user_out(u: models.User, open_tasks: int = 0) -> schemas.UserOut:
         created_at=u.created_at,
         last_login=u.last_login,
         open_tasks=open_tasks,
+        process_ids=[p.process_id for p in u.processes],
+        process_names=[f"{p.machine_name}: {p.process_name}" for p in u.processes],
     )
 
 

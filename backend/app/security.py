@@ -67,6 +67,7 @@ PERMISSIONS: dict[str, str] = {
     "quality.manage": "change quality issues",
     "quality.delete": "delete quality issues",
     "users.manage": "manage employees",
+    "jobcards.manage": "create or edit job cards",
     "settings.manage": "change settings",
 }
 

@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app import schemas
 from app.database import get_db
-from app.models import Task, User, UserGroup
+from app.models import Process, Task, User, UserGroup
 from app.security import get_current_user, has_permission, hash_password, require
 from app.serializers import user_out
 
@@ -17,8 +17,17 @@ def _open_task_counts(db: Session) -> dict[str, int]:
     )
 
 
+def _processes(db: Session, ids: list[int]) -> list[Process]:
+    if not ids:
+        return []
+    found = list(db.scalars(select(Process).where(Process.process_id.in_(ids))))
+    if len(found) != len(set(ids)):
+        raise HTTPException(422, "Unknown process")
+    return found
+
+
 def _load(db: Session, user_id: str) -> User:
-    u = db.scalar(select(User).options(selectinload(User.group)).where(User.user_id == user_id))
+    u = db.scalar(select(User).options(selectinload(User.group), selectinload(User.processes)).where(User.user_id == user_id))
     if not u:
         raise HTTPException(404, "User not found")
     return u
@@ -26,7 +35,7 @@ def _load(db: Session, user_id: str) -> User:
 
 @router.get("", response_model=list[schemas.UserOut], dependencies=[Depends(get_current_user)])
 def list_users(active: bool | None = None, db: Session = Depends(get_db)):
-    q = select(User).options(selectinload(User.group)).order_by(User.user_id)
+    q = select(User).options(selectinload(User.group), selectinload(User.processes)).order_by(User.user_id)
     if active is not None:
         q = q.where(User.is_active.is_(active))
     counts = _open_task_counts(db)
@@ -44,8 +53,9 @@ def create_user(body: schemas.UserCreate, db: Session = Depends(get_db)):
         raise HTTPException(409, "Username already exists")
     if not db.get(UserGroup, body.user_group):
         raise HTTPException(422, "Unknown user group")
-    data = body.model_dump(exclude={"password"})
+    data = body.model_dump(exclude={"password", "process_ids"})
     u = User(**data, password_hash=hash_password(body.password))
+    u.processes = _processes(db, body.process_ids)
     db.add(u)
     db.commit()
     return user_out(_load(db, u.user_id))
@@ -64,6 +74,10 @@ def update_user(
         raise HTTPException(403, "Only admins can change group or active status")
     if "user_group" in data and not db.get(UserGroup, data["user_group"]):
         raise HTTPException(422, "Unknown user group")
+    if "process_ids" in data:
+        if not is_admin:
+            raise HTTPException(403, "Only admins can change someone's operations")
+        u.processes = _processes(db, data.pop("process_ids") or [])
     if (password := data.pop("password", None)) is not None:
         u.password_hash = hash_password(password)
     for k, v in data.items():
