@@ -8,6 +8,7 @@ database functions, hence the server defaults.
 from datetime import date, datetime
 from decimal import Decimal
 
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy import (
     ARRAY,
     BigInteger,
@@ -135,6 +136,10 @@ class Drawing(Base):
     unit_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     delivery_date: Mapped[date | None] = mapped_column(Date)
     hsn_code: Mapped[str | None] = mapped_column(Text)
+    # shop-floor stage 1-8 (see sql/005_process_stages.sql) and what was recorded at each
+    stage: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+    stage_details: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    stage_updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=NOW)
 
     purchase_order: Mapped[PurchaseOrder] = relationship(back_populates="drawings")
     company: Mapped[Company] = relationship()
@@ -298,3 +303,18 @@ class JobCardOperation(Base):
     qty_rework: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
     qty_rejected: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
     remarks: Mapped[str | None] = mapped_column(Text)
+
+
+class DrawingStageHistory(Base):
+    __tablename__ = "drawing_stage_history"
+
+    history_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    drawing_id: Mapped[str] = mapped_column(Text, ForeignKey("drawings.drawing_id", ondelete="CASCADE"))
+    from_stage: Mapped[int] = mapped_column(Integer)
+    to_stage: Mapped[int] = mapped_column(Integer)
+    details: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    note: Mapped[str | None] = mapped_column(Text)
+    user_id: Mapped[str | None] = mapped_column(Text, ForeignKey("users.user_id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=NOW)
+
+    user: Mapped[User | None] = relationship()

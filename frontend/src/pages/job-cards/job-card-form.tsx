@@ -1,32 +1,26 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
 import { Link, useNavigate, useParams } from "react-router-dom"
-import { ChevronDown, FileText, Loader2, Plus, Trash2, Upload, X } from "lucide-react"
+import { FileText, Loader2, Plus, Trash2, Upload, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Input } from "@/components/ui/input"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { ScrollArea } from "@/components/ui/scroll-area"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
 import { ErrorState, Field, FormSection, Loading, Page, PageHeader } from "@/components/common"
 import { FormDialog } from "@/components/erp-forms"
 import { toast } from "@/hooks/use-toast"
-import { fmtNumber, isoDate, toDate } from "@/lib/format"
+import { isoDate, toDate } from "@/lib/format"
 import {
   useCreateJobCard,
   useCreateProcess,
-  useDrawings,
   useJobCard,
   useProcesses,
-  usePurchaseOrders,
   useUpdateJobCard,
   useUploadJobCardDrawing,
   useUsers,
 } from "@/lib/queries"
 import { SURFACE_TREATMENTS, type JobCard, type JobCardOperation, type Process } from "@/lib/types"
-import { cn } from "@/lib/utils"
 
 interface Row {
   key: number
@@ -81,67 +75,6 @@ const rowFromOp = (o: JobCardOperation): Row => ({
   remarks: o.remarks ?? "",
 })
 
-// ------------------------------------------------------------------ process picker
-function ProcessPicker({ processes, onAdd }: { processes: Process[]; onAdd: (p: Process[]) => void }) {
-  const [open, setOpen] = useState(false)
-  const [picked, setPicked] = useState<number[]>([])
-  const byMachine = useMemo(() => {
-    const m = new Map<string, Process[]>()
-    for (const p of processes) m.set(p.machine_name, [...(m.get(p.machine_name) ?? []), p])
-    return [...m.entries()]
-  }, [processes])
-  return (
-    <Popover
-      open={open}
-      onOpenChange={(o) => {
-        setOpen(o)
-        if (!o) setPicked([])
-      }}
-    >
-      <PopoverTrigger asChild>
-        <Button size="sm" variant="outline">
-          <Plus /> Add processes <ChevronDown className="opacity-60" />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-80 p-0">
-        <ScrollArea className="h-80">
-          <div className="p-2">
-            {byMachine.map(([machine, list]) => (
-              <div key={machine} className="mb-1">
-                <div className="px-2 pb-1 pt-2 text-sm font-medium text-ink-3">{machine}</div>
-                {list.map((p) => (
-                  <label key={p.process_id} className="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-paper-3">
-                    <Checkbox
-                      checked={picked.includes(p.process_id)}
-                      onCheckedChange={(c) => setPicked(c ? [...picked, p.process_id] : picked.filter((x) => x !== p.process_id))}
-                    />
-                    <span className="text-base">{p.process_name}</span>
-                    {p.operator_count > 0 && <span className="ml-auto text-sm text-ink-3 tnum">{p.operator_count} qualified</span>}
-                  </label>
-                ))}
-              </div>
-            ))}
-          </div>
-        </ScrollArea>
-        <div className="flex items-center justify-between border-t border-rule p-2">
-          <span className="text-sm text-ink-3 tnum">{picked.length} selected</span>
-          <Button
-            size="sm"
-            disabled={!picked.length}
-            onClick={() => {
-              onAdd(processes.filter((p) => picked.includes(p.process_id)))
-              setOpen(false)
-              setPicked([])
-            }}
-          >
-            Add to card
-          </Button>
-        </div>
-      </PopoverContent>
-    </Popover>
-  )
-}
-
 function NewProcessDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (o: boolean) => void; onCreated: (p: Process) => void }) {
   const create = useCreateProcess()
   const [machine, setMachine] = useState("")
@@ -189,14 +122,11 @@ function JobCardFormInner({ existing }: { existing?: JobCard }) {
   const navigate = useNavigate()
   const { data: processes = [] } = useProcesses()
   const { data: users = [] } = useUsers(true)
-  const { data: drawings = [] } = useDrawings()
-  const { data: orders = [] } = usePurchaseOrders()
   const create = useCreateJobCard()
   const update = useUpdateJobCard()
   const upload = useUploadJobCardDrawing()
   const fileInput = useRef<HTMLInputElement>(null)
 
-  const [source, setSource] = useState(existing?.drawing_id ?? "")
   const [h, setH] = useState({
     drawing_number: existing?.drawing_number ?? "",
     part_name: existing?.part_name ?? "",
@@ -213,11 +143,19 @@ function JobCardFormInner({ existing }: { existing?: JobCard }) {
     approved_by: existing?.approved_by ?? "",
     notes: existing?.notes ?? "",
   })
-  const [links, setLinks] = useState({ company_id: existing?.company_id ?? null, po_id: existing?.po_id ?? null, drawing_id: existing?.drawing_id ?? null })
+  const [links] = useState({ company_id: existing?.company_id ?? null, po_id: existing?.po_id ?? null, drawing_id: existing?.drawing_id ?? null })
   const [startDate, setStartDate] = useState<Date | undefined>(existing?.start_date ? toDate(existing.start_date) : undefined)
   const [completionDate, setCompletionDate] = useState<Date | undefined>(existing?.completion_date ? toDate(existing.completion_date) : undefined)
   const [treatments, setTreatments] = useState<string[]>(existing?.surface_treatments ?? [])
   const [rows, setRows] = useState<Row[]>(existing ? existing.operations.map(rowFromOp) : [])
+  // a new card lists every process (the 28 rows of VE/QA/04); fill in what applies, remove rows you don't need
+  const seeded = useRef(!!existing)
+  useEffect(() => {
+    if (!seeded.current && processes.length) {
+      seeded.current = true
+      setRows(processes.map(rowFrom))
+    }
+  }, [processes])
   const [file, setFile] = useState<File | null>(null)
   const [newProcessOpen, setNewProcessOpen] = useState(false)
 
@@ -229,36 +167,6 @@ function JobCardFormInner({ existing }: { existing?: JobCard }) {
     const next = [...rows]
     ;[next[i], next[j]] = [next[j], next[i]]
     setRows(next)
-  }
-
-  // start from a purchase-order line
-  const applySource = (drawingId: string) => {
-    setSource(drawingId)
-    const d = drawings.find((x) => x.drawing_id === drawingId)
-    if (!d) return
-    const po = orders.find((o) => o.po_id === d.po_id)
-    setH({
-      ...h,
-      drawing_number: d.part_number || d.drawing_name,
-      part_name: d.drawing_name,
-      customer_name: d.company_name,
-      po_number: po?.customer_po_number || d.po_id,
-      quantity: String(d.quantity),
-    })
-    setLinks({ company_id: d.company_id, po_id: d.po_id, drawing_id: d.drawing_id })
-    if (!rows.length && d.task_types.length) {
-      // suggest rows from the operations listed on the drawing
-      const suggested = d.task_types
-        .map((t) => processes.find((p) => p.process_name.toLowerCase() === t.task_type_name.toLowerCase() || p.machine_name.toLowerCase().startsWith(t.task_type_name.toLowerCase())))
-        .filter((p): p is Process => !!p)
-      if (suggested.length) setRows(suggested.map(rowFrom))
-    }
-  }
-
-  const operatorOptions = (r: Row) => {
-    const qualified = users.filter((u) => r.process_id != null && u.process_ids.includes(r.process_id))
-    const others = users.filter((u) => !qualified.includes(u))
-    return { qualified, others }
   }
 
   const submit = async (e: FormEvent) => {
@@ -323,7 +231,6 @@ function JobCardFormInner({ existing }: { existing?: JobCard }) {
   }
 
   const busy = create.isPending || update.isPending || upload.isPending
-  const openLines = drawings.filter((d) => !d.dispatch)
 
   return (
     <Page>
@@ -332,26 +239,6 @@ function JobCardFormInner({ existing }: { existing?: JobCard }) {
         description={`Format ${h.format_no || "VE/QA/04"}. The card is listed by its drawing number; everyone can view it once saved.`}
       />
       <form onSubmit={submit} noValidate>
-        {!existing && (
-          <FormSection title="Start from an order" description="Optional. Picks up the part, customer, PO and quantity from a line on a purchase order.">
-            <Field label="Purchase-order line">
-              <Select value={source} onValueChange={applySource}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Choose a line, or fill in the card by hand" />
-                </SelectTrigger>
-                <SelectContent>
-                  {openLines.map((d) => (
-                    <SelectItem key={d.drawing_id} value={d.drawing_id}>
-                      {d.part_number ? `${d.part_number} · ` : ""}
-                      {d.drawing_name} · {d.po_id} · {fmtNumber(d.quantity)} {d.unit}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-          </FormSection>
-        )}
-
         <FormSection title="Part" description="Header of the job card.">
           <div className="grid gap-4 sm:grid-cols-[1fr_1fr_100px]">
             <Field label="Part / drawing number" htmlFor="jc-dwg" required hint="The card's name in every list.">
@@ -432,16 +319,15 @@ function JobCardFormInner({ existing }: { existing?: JobCard }) {
             <div>
               <h2 className="text-md font-semibold">Processes</h2>
               <p className="text-base text-ink-3">
-                Rows in the order they are done. The operator list shows people qualified for the process first; you can also type a name.
+                All processes of the job card are listed in order. Type in what applies; leave the rest blank or remove the row.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
-              <ProcessPicker processes={processes} onAdd={(ps) => setRows([...rows, ...ps.map(rowFrom)])} />
               <Button size="sm" variant="outline" onClick={() => setNewProcessOpen(true)}>
                 <Plus /> New process
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setRows([...rows, rowFrom({ machine_name: "", process_name: "" })])}>
-                <Plus /> Blank row
+                <Plus /> Add row
               </Button>
             </div>
           </div>
@@ -471,8 +357,6 @@ function JobCardFormInner({ existing }: { existing?: JobCard }) {
               </TableHeader>
               <TableBody>
                 {rows.map((r, i) => {
-                  const { qualified, others } = operatorOptions(r)
-                  const listId = `ops-${r.key}`
                   return (
                     <TableRow key={r.key} className="hover:bg-transparent">
                       <TableCell className="tnum text-ink-3">{i + 1}</TableCell>
@@ -486,17 +370,7 @@ function JobCardFormInner({ existing }: { existing?: JobCard }) {
                         <Input aria-label="Sequence" type="number" min="1" value={r.sequence_no} onChange={(e) => updateRow(r.key, { sequence_no: e.target.value })} className="h-8" />
                       </TableCell>
                       <TableCell>
-                        <Input aria-label="Operator" list={listId} value={r.operator_name} onChange={(e) => updateRow(r.key, { operator_name: e.target.value })} className={cn("h-8", qualified.length > 0 && "placeholder:text-ink-3")} placeholder={qualified.length ? `${qualified.length} qualified` : "Name"} />
-                        <datalist id={listId}>
-                          {qualified.map((u) => (
-                            <option key={u.user_id} value={u.full_name ?? u.username}>
-                              Qualified
-                            </option>
-                          ))}
-                          {others.map((u) => (
-                            <option key={u.user_id} value={u.full_name ?? u.username} />
-                          ))}
-                        </datalist>
+                        <Input aria-label="Operator" value={r.operator_name} onChange={(e) => updateRow(r.key, { operator_name: e.target.value })} className="h-8" placeholder="Name" />
                       </TableCell>
                       <TableCell>
                         <Input aria-label="Date" type="date" value={r.work_date} onChange={(e) => updateRow(r.key, { work_date: e.target.value })} className="h-8" />

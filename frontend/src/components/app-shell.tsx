@@ -27,6 +27,7 @@ import {
   Sun,
   Users,
   Wallet,
+  Workflow,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -71,6 +72,7 @@ const NAV: { label: string; items: NavEntry[] }[] = [
     label: "Operations",
     items: [
       { to: "/purchase", label: "Purchase orders", icon: ShoppingCart },
+      { to: "/process", label: "Process", icon: Workflow },
       { to: "/production", label: "Production", icon: Factory },
       { to: "/job-cards", label: "Job cards", icon: ClipboardCheck },
       { to: "/quality", label: "Quality", icon: ShieldCheck },

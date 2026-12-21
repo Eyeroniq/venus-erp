@@ -14,6 +14,7 @@ import InventoryPage from "@/pages/inventory/inventory-page"
 import AddInventoryItemPage from "@/pages/inventory/add-item"
 import ProductionPage from "@/pages/production/production-page"
 import JobCardsPage from "@/pages/job-cards/job-cards-page"
+import ProcessPage from "@/pages/process/process-page"
 import JobCardViewPage from "@/pages/job-cards/job-card-view"
 import { EditJobCardPage, NewJobCardPage } from "@/pages/job-cards/job-card-form"
 import QualityPage from "@/pages/quality/quality-page"
@@ -61,6 +62,7 @@ export default function App() {
         <Route path="inventory" element={<InventoryPage />} />
         <Route path="inventory/add" element={<RequirePermission permission="inventory.write" back="/inventory"><AddInventoryItemPage /></RequirePermission>} />
         <Route path="production" element={<ProductionPage />} />
+        <Route path="process" element={<ProcessPage />} />
         <Route path="job-cards" element={<JobCardsPage />} />
         <Route path="job-cards/new" element={<RequirePermission permission="jobcards.manage" back="/job-cards"><NewJobCardPage /></RequirePermission>} />
         <Route path="job-cards/:id" element={<JobCardViewPage />} />

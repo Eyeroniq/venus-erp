@@ -1,4 +1,5 @@
 import re
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy import select
@@ -6,9 +7,9 @@ from sqlalchemy.orm import Session, selectinload
 
 from app import schemas
 from app.database import get_db
-from app.models import Company, Drawing, PurchaseOrder, TaskGroup
+from app.models import Company, Drawing, DrawingStageHistory, PurchaseOrder, TaskGroup, User
 from app.po_parser import parse_pdf
-from app.security import get_current_user, require
+from app.security import forbidden, get_current_user, has_permission, require
 from app.serializers import drawing_out, po_detail, po_out
 
 router = APIRouter(prefix="/api", tags=["purchase orders"], dependencies=[Depends(get_current_user)])
@@ -201,8 +202,10 @@ def delete_purchase_order(po_id: str, db: Session = Depends(get_db)):
 
 # ---------------- drawings ----------------
 @router.get("/drawings", response_model=list[schemas.DrawingOut])
-def list_drawings(po_id: str | None = None, dispatch: bool | None = None, db: Session = Depends(get_db)):
+def list_drawings(po_id: str | None = None, dispatch: bool | None = None, stage: int | None = None, db: Session = Depends(get_db)):
     q = select(Drawing).options(*DRAWING_LOAD).order_by(Drawing.drawing_id)
+    if stage is not None:
+        q = q.where(Drawing.stage == stage)
     if po_id:
         q = q.where(Drawing.po_id == po_id)
     if dispatch is not None:
@@ -231,6 +234,11 @@ def update_drawing(drawing_id: str, body: schemas.DrawingUpdate, db: Session = D
         _set_task_types(drawing, _task_types(db, data.pop("task_type_ids") or []))
     for k, v in data.items():
         setattr(drawing, k, v)
+    if "dispatch" in data:  # dispatch and stage 8 (Done) are the same thing
+        if data["dispatch"] and drawing.stage != 8:
+            drawing.stage, drawing.stage_updated_at = 8, datetime.now()
+        elif not data["dispatch"] and drawing.stage == 8:
+            drawing.stage, drawing.stage_updated_at = 7, datetime.now()
     db.commit()
     db.expire_all()
     return drawing_out(db.scalar(select(Drawing).options(*DRAWING_LOAD).where(Drawing.drawing_id == drawing_id)))
@@ -247,3 +255,59 @@ def delete_drawing(drawing_id: str, db: Session = Depends(get_db)):
     _sync_drawings_assigned(db, po_id)
     db.commit()
 
+
+
+# ---------------- shop-floor stages ----------------
+@router.post("/drawings/{drawing_id}/stage", response_model=schemas.DrawingOut)
+def move_stage(drawing_id: str, body: schemas.StageMove, db: Session = Depends(get_db), current: User = Depends(get_current_user)):
+    """Record what was done at the current stage and move the job to another stage."""
+    drawing = db.scalar(select(Drawing).options(*DRAWING_LOAD).where(Drawing.drawing_id == drawing_id))
+    if not drawing:
+        raise HTTPException(404, "Drawing not found")
+    # Production/Admin move jobs; QA may also clear the quality-check stage
+    qa_step = drawing.stage == 7 and has_permission(current, "tasks.inspect")
+    if not (has_permission(current, "drawings.write") or qa_step):
+        raise forbidden(current, "drawings.write")
+    if body.to_stage == drawing.stage:
+        raise HTTPException(409, f"The job is already at stage {drawing.stage}.")
+    if body.skipped and drawing.stage not in (3, 4, 5, 6):
+        raise HTTPException(422, "Only stages 3 to 6 can be skipped.")
+    if drawing.stage == 1 and body.to_stage > 1 and not body.details.get("raw_material_checked"):
+        raise HTTPException(422, "Check the raw material before the job leaves cutting.")
+    if drawing.stage == 7 and body.to_stage == 8 and body.details.get("qc_result") not in ("Pass", "Accepted with deviation"):
+        raise HTTPException(422, "Record a passing quality check before dispatch.")
+
+    from_stage = drawing.stage
+    details = {**body.details, **({"skipped": True} if body.skipped else {})}
+    if body.to_stage > from_stage:  # moving forward records what happened at the stage left
+        drawing.stage_details = {**(drawing.stage_details or {}), str(from_stage): {**details, "by": current.full_name or current.username, "at": datetime.now().isoformat(timespec="minutes")}}
+    drawing.stage = body.to_stage
+    drawing.stage_updated_at = datetime.now()
+    drawing.dispatch = body.to_stage == 8
+    db.add(DrawingStageHistory(drawing_id=drawing_id, from_stage=from_stage, to_stage=body.to_stage, details=details, note=body.note, user_id=current.user_id))
+    _sync_drawings_assigned(db, drawing.po_id)
+    db.commit()
+    db.expire_all()
+    return drawing_out(db.scalar(select(Drawing).options(*DRAWING_LOAD).where(Drawing.drawing_id == drawing_id)))
+
+
+@router.get("/drawings/{drawing_id}/stage-history", response_model=list[schemas.StageHistoryOut])
+def stage_history(drawing_id: str, db: Session = Depends(get_db)):
+    rows = db.scalars(
+        select(DrawingStageHistory).options(selectinload(DrawingStageHistory.user))
+        .where(DrawingStageHistory.drawing_id == drawing_id).order_by(DrawingStageHistory.created_at, DrawingStageHistory.history_id)
+    )
+    return [
+        schemas.StageHistoryOut(
+            history_id=h.history_id, from_stage=h.from_stage, to_stage=h.to_stage,
+            from_name=schemas.STAGES[h.from_stage], to_name=schemas.STAGES[h.to_stage],
+            details=h.details or {}, note=h.note,
+            user_name=(h.user.full_name or h.user.username) if h.user else None, created_at=h.created_at,
+        )
+        for h in rows
+    ]
+
+
+@router.get("/stages", response_model=dict[int, str])
+def list_stages():
+    return schemas.STAGES

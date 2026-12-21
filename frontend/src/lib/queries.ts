@@ -12,6 +12,7 @@ import type {
   JobCardOperation,
   JobCardSummary,
   Process,
+  StageHistory,
   ProductionStats,
   PurchaseOrder,
   PurchaseOrderDetail,
@@ -232,3 +233,13 @@ export const useJobCardDrawing = (id: string | undefined, updatedAt: string | un
     enabled: !!id && enabled,
     staleTime: Infinity,
   })
+
+// ---------- shop-floor stages ----------
+export const useMoveStage = () =>
+  useWrite(
+    ({ id, ...b }: { id: string; to_stage: number; details?: Record<string, unknown>; note?: string | null; skipped?: boolean }) =>
+      api.post<Drawing>(`/api/drawings/${id}/stage`, b),
+    (d) => `${d.drawing_name} moved to ${d.stage}. ${d.stage_name}`,
+  )
+export const useStageHistory = (id: string | undefined) =>
+  useQuery({ queryKey: ["stage-history", id], queryFn: () => api.get<StageHistory[]>(`/api/drawings/${id}/stage-history`), enabled: !!id })

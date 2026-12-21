@@ -34,6 +34,10 @@ def drawing_out(d: models.Drawing) -> schemas.DrawingOut:
         delivery_date=d.delivery_date,
         due_date=d.delivery_date or d.purchase_order.deadline_date,
         hsn_code=d.hsn_code,
+        stage=d.stage,
+        stage_name=schemas.STAGES.get(d.stage, str(d.stage)),
+        stage_details=dict(d.stage_details or {}),
+        stage_updated_at=d.stage_updated_at,
     )
 
 

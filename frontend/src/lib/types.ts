@@ -87,6 +87,24 @@ export interface Drawing {
   /** the line's own delivery date, else the order deadline */
   due_date: string
   hsn_code: string | null
+  /** shop-floor stage 1-8 */
+  stage: number
+  stage_name: string
+  /** what was recorded at each finished stage, keyed by stage number */
+  stage_details: Record<string, Record<string, unknown>>
+  stage_updated_at: string
+}
+
+export interface StageHistory {
+  history_id: number
+  from_stage: number
+  to_stage: number
+  from_name: string
+  to_name: string
+  details: Record<string, unknown>
+  note: string | null
+  user_name: string | null
+  created_at: string
 }
 
 export interface PurchaseOrder {

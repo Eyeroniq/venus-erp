@@ -63,13 +63,6 @@ function EditOrderDialog({ po, open, onOpenChange }: { po: PurchaseOrderDetail; 
   )
 }
 
-function DrawingStatus({ d }: { d: Drawing }) {
-  const ready = !d.dispatch && d.task_total > 0 && d.task_done === d.task_total
-  if (d.dispatch) return <Pill tone="success">Dispatched</Pill>
-  if (ready) return <Pill tone="signal">Ready to dispatch</Pill>
-  return <Pill tone="info">In production</Pill>
-}
-
 function LineItems({ po, onEdit, onAssign }: { po: PurchaseOrderDetail; onEdit: (d: Drawing) => void; onAssign: (d: Drawing) => void }) {
   const update = useUpdateDrawing()
   const del = useDeleteDrawing()
@@ -89,7 +82,7 @@ function LineItems({ po, onEdit, onAssign }: { po: PurchaseOrderDetail; onEdit: 
           <TableHead>Due</TableHead>
           <TableHead>Operations</TableHead>
           <TableHead>Tasks</TableHead>
-          <TableHead>Status</TableHead>
+          <TableHead>Stage</TableHead>
           <TableHead className="text-right">
             <span className="sr-only">Actions</span>
           </TableHead>
@@ -121,7 +114,11 @@ function LineItems({ po, onEdit, onAssign }: { po: PurchaseOrderDetail; onEdit: 
                 <Progress done={d.task_done} total={d.task_total} percent={d.progress} />
               </TableCell>
               <TableCell>
-                <DrawingStatus d={d} />
+                <Link to={`/process?stage=${d.stage}`} className="hover:underline">
+                  <Pill tone={d.stage === 8 ? "success" : d.stage === 7 ? "signal" : "info"}>
+                    {d.stage}. {d.stage_name}
+                  </Pill>
+                </Link>
               </TableCell>
               <TableCell className="text-right">
                 <div className="flex items-center justify-end gap-1">

@@ -122,6 +122,42 @@ class DrawingOut(BaseModel):
     delivery_date: date | None
     due_date: date
     hsn_code: str | None
+    stage: int
+    stage_name: str
+    stage_details: dict
+    stage_updated_at: datetime
+
+
+STAGES = {
+    1: "Cutting",
+    2: "Machining",
+    3: "VMC / Drilling / CNC",
+    4: "Grinding",
+    5: "Engraving",
+    6: "Surface treatment",
+    7: "Quality check and dispatch",
+    8: "Done",
+}
+
+
+class StageMove(BaseModel):
+    to_stage: int = Field(ge=1, le=8)
+    # what was recorded at the stage being left, e.g. {"raw_material_checked": true}
+    details: dict = {}
+    note: str | None = None
+    skipped: bool = False
+
+
+class StageHistoryOut(BaseModel):
+    history_id: int
+    from_stage: int
+    to_stage: int
+    from_name: str
+    to_name: str
+    details: dict
+    note: str | None
+    user_name: str | None
+    created_at: datetime
 
 
 # ---------- purchase orders ----------
