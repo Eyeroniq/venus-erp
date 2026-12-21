@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFil
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload, undefer
 
-from app import schemas
+from app import schemas, workflow
 from app.database import get_db
 from app.models import Company, Drawing, JobCard, JobCardOperation, Process, PurchaseOrder, User, user_processes
 from app.security import forbidden, get_current_user, has_permission, require, require_any
@@ -189,6 +189,15 @@ def _check_links(db: Session, data: dict) -> None:
         raise HTTPException(422, f"Unknown surface treatment: {', '.join(sorted(unknown))}")
 
 
+def _sync_line(db: Session, jc: JobCard) -> None:
+    """The order line moves to the Process tab of its card's current step."""
+    if jc.drawing_id:
+        db.flush()
+        drawing = db.get(Drawing, jc.drawing_id)
+        db.refresh(jc, ["operations"])
+        workflow.sync_stage(drawing, jc)
+
+
 def _check_one_per_line(db: Session, drawing_id: str | None, exclude: str | None = None) -> None:
     if not drawing_id:
         return
@@ -225,6 +234,7 @@ def create_job_card(body: schemas.JobCardCreate, db: Session = Depends(get_db), 
     db.add(jc)
     db.flush()
     _set_operations(db, jc, body.operations)
+    _sync_line(db, jc)
     db.commit()
     return _detail(_load(db, jc.job_card_id))
 
@@ -240,6 +250,7 @@ def update_job_card(job_card_id: str, body: schemas.JobCardUpdate, db: Session =
         setattr(jc, k, v)
     if body.operations is not None:
         _set_operations(db, jc, body.operations)
+    _sync_line(db, jc)
     db.commit()
     db.expire_all()
     return _detail(_load(db, job_card_id))

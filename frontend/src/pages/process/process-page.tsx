@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react"
 import { Link, useSearchParams } from "react-router-dom"
-import { ArrowRight, History, MoreHorizontal, Plus, RotateCcw, SkipForward } from "lucide-react"
+import { ArrowRight, History, MoreHorizontal, Plus, RotateCcw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -18,14 +18,14 @@ import { DataTable } from "@/components/data-table"
 import { FormDialog } from "@/components/erp-forms"
 import { toast } from "@/hooks/use-toast"
 import { useAuth } from "@/lib/auth"
-import { daysUntil, dueLabel, fmtDate, fmtDateTime, fmtNumber } from "@/lib/format"
-import { useDrawings, useJobCard, useJobCardProgress, useMoveStage, usePurchaseOrders, useStageHistory, type JobCardProgress } from "@/lib/queries"
+import { daysUntil, dueLabel, fmtDate, fmtDateTime, fmtNumber, isoDate } from "@/lib/format"
+import { useCompleteStep, useDrawings, useJobCard, useJobCardProgress, useMoveStage, usePurchaseOrders, useStageHistory, type JobCardProgress } from "@/lib/queries"
 import { SURFACE_TREATMENTS, type Drawing, type JobCard, type JobCardOperation } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { JobCardRouteDialog } from "@/pages/job-cards/job-card-route-dialog"
 
 export const STAGES: { n: number; name: string; short: string; hint: string }[] = [
-  { n: 1, name: "Cutting", short: "Cutting", hint: "Check the raw material and cut it to size." },
+  { n: 1, name: "Cutting", short: "Cutting", hint: "Check the raw material and cut it to size. Jobs follow the process sequence on their job card." },
   { n: 2, name: "Machining", short: "Machining", hint: "Machine the part and decide where it goes next." },
   { n: 3, name: "VMC / Drilling / CNC", short: "VMC · Drill · CNC", hint: "Give the job to VMC, drilling or CNC." },
   { n: 4, name: "Grinding", short: "Grinding", hint: "Surface grinding, cylindrical grinding, or both." },
@@ -222,7 +222,7 @@ function StageDialog({ job, onClose }: { job: Drawing | null; onClose: () => voi
   const canEdit = (o: JobCardOperation) => canMove || (o.process_id != null && !!user?.process_ids.includes(o.process_id))
   useEffect(() => {
     if (!job || !card.data) return
-    const today = new Date().toISOString().slice(0, 10)
+    const today = isoDate(new Date())
     const next: Record<number, RowEdit> = {}
     for (const o of card.data.operations.filter((x) => x.stage === job.stage)) {
       next[o.operation_id!] = {
@@ -457,6 +457,121 @@ function StageDialog({ job, onClose }: { job: Drawing | null; onClose: () => voi
   )
 }
 
+/** Complete the job's current job-card step: fills that one row and moves the job on in its sequence. */
+function StepDialog({ job, onClose }: { job: Drawing | null; onClose: () => void }) {
+  const done = useCompleteStep()
+  const { user } = useAuth()
+  const step = job?.current_step
+  const isSurface = step?.process_name.toLowerCase() === "surface treatment"
+  const me = user?.full_name ?? user?.username ?? ""
+  const blank = { operator_name: "", work_date: "", required_dimension: "", observation: "", qty_inspected: "", qty_accepted: "", qty_rework: "", qty_rejected: "", remarks: "", note: "" }
+  const [f, setF] = useState(blank)
+  const [raw, setRaw] = useState(false)
+  const [treatments, setTreatments] = useState<string[]>([])
+  useEffect(() => {
+    if (!job || !step) return
+    setF({
+      ...blank,
+      operator_name: me,
+      work_date: isoDate(new Date()),
+      required_dimension: step.required_dimension ?? "",
+      qty_inspected: String(job.quantity),
+      qty_accepted: String(job.quantity),
+    })
+    setRaw(false)
+    setTreatments([])
+  }, [job]) // eslint-disable-line react-hooks/exhaustive-deps
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value })
+  const n = (v: string) => (v.trim() === "" ? null : Number(v))
+  const t = (v: string) => (v.trim() === "" ? null : v.trim())
+
+  const submit = () => {
+    if (!job || !step) return
+    if (step.stage === 1 && !raw) return toast({ title: "Tick that the raw material was checked", variant: "destructive" })
+    const qi = n(f.qty_inspected) ?? 0
+    const total = (n(f.qty_accepted) ?? 0) + (n(f.qty_rework) ?? 0) + (n(f.qty_rejected) ?? 0)
+    if (qi && total > qi) return toast({ title: "Accepted, rework and rejected add up to more than inspected", variant: "destructive" })
+    done.mutate(
+      {
+        id: job.drawing_id,
+        operation_id: step.operation_id,
+        operator_name: t(f.operator_name),
+        work_date: f.work_date || null,
+        required_dimension: t(f.required_dimension),
+        observation: t(f.observation),
+        qty_inspected: n(f.qty_inspected),
+        qty_accepted: n(f.qty_accepted),
+        qty_rework: n(f.qty_rework),
+        qty_rejected: n(f.qty_rejected),
+        remarks: t(f.remarks),
+        note: t(f.note),
+        ...(step.stage === 1 ? { raw_material_checked: true } : {}),
+        ...(isSurface ? { surface_treatments: treatments.filter((x) => x !== "Other") } : {}),
+      },
+      { onSuccess: onClose },
+    )
+  }
+
+  return (
+    <FormDialog
+      open={!!job && !!step}
+      onOpenChange={(o) => !o && onClose()}
+      title={job && step ? `${jobName(job)} · step ${step.sequence_no ?? step.sr_no}: ${step.process_name}` : ""}
+      description={job && step ? `${step.machine_name} · ${job.drawing_name} · ${job.po_id} · ${fmtNumber(job.quantity)} ${job.unit}. Saved to row ${step.sr_no} of the job card.` : undefined}
+      submitLabel={job?.next_step ? `Done, send to ${job.next_step.process_name} (${job.next_step.machine_name})` : "Done, send to quality check"}
+      busy={done.isPending}
+      wide
+      onSubmit={submit}
+    >
+      {step?.stage === 1 && (
+        <label className="flex items-start gap-3 rounded-lg bg-paper-2 p-3">
+          <Checkbox checked={raw} onCheckedChange={(c) => setRaw(!!c)} className="mt-0.5" />
+          <span>
+            <span className="block text-base font-medium">Raw material checked</span>
+            <span className="block text-sm text-ink-3">Grade, size and quantity match the drawing and the order.</span>
+          </span>
+        </label>
+      )}
+      {isSurface && (
+        <Field label="Surface treatment">
+          <Choice multi value={treatments} options={SURFACE_TREATMENTS} onChange={(v) => setTreatments(v as string[])} />
+        </Field>
+      )}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Operator name" htmlFor="sp-op">
+          <Input id="sp-op" value={f.operator_name} onChange={set("operator_name")} />
+        </Field>
+        <Field label="Date" htmlFor="sp-date">
+          <Input id="sp-date" type="date" value={f.work_date} onChange={set("work_date")} />
+        </Field>
+        <Field label="Required dimension (L/W/T)" htmlFor="sp-req">
+          <Input id="sp-req" value={f.required_dimension} onChange={set("required_dimension")} />
+        </Field>
+        <Field label="Observation" htmlFor="sp-obs">
+          <Input id="sp-obs" value={f.observation} onChange={set("observation")} placeholder="Measured" />
+        </Field>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-4">
+        <Field label="Qty inspected" htmlFor="sp-qi">
+          <Input id="sp-qi" type="number" inputMode="decimal" min="0" value={f.qty_inspected} onChange={set("qty_inspected")} />
+        </Field>
+        <Field label="Accepted" htmlFor="sp-qa">
+          <Input id="sp-qa" type="number" inputMode="decimal" min="0" value={f.qty_accepted} onChange={set("qty_accepted")} />
+        </Field>
+        <Field label="Rework" htmlFor="sp-qw">
+          <Input id="sp-qw" type="number" inputMode="decimal" min="0" value={f.qty_rework} onChange={set("qty_rework")} />
+        </Field>
+        <Field label="Rejected" htmlFor="sp-qr">
+          <Input id="sp-qr" type="number" inputMode="decimal" min="0" value={f.qty_rejected} onChange={set("qty_rejected")} />
+        </Field>
+      </div>
+      <Field label="Remarks" htmlFor="sp-rem">
+        <Input id="sp-rem" value={f.remarks} onChange={set("remarks")} placeholder="Checked" />
+      </Field>
+    </FormDialog>
+  )
+}
+
 function HistoryDialog({ job, onClose }: { job: Drawing | null; onClose: () => void }) {
   const h = useStageHistory(job?.drawing_id)
   return (
@@ -503,6 +618,7 @@ export default function ProcessPage() {
   const { data: orders = [] } = usePurchaseOrders(undefined, can("orders.view"))
   const move = useMoveStage()
   const [working, setWorking] = useState<Drawing | null>(null)
+  const [stepJob, setStepJob] = useState<Drawing | null>(null)
   const [history, setHistory] = useState<Drawing | null>(null)
   const [routeLine, setRouteLine] = useState<Drawing | null>(null)
 
@@ -518,7 +634,7 @@ export default function ProcessPage() {
     <Page>
       <PageHeader
         title="Process"
-        description="Every line of every purchase order moves through these stages. New orders start at 1. Cutting."
+        description="Every order line follows the process sequence on its job card. Complete the current step to fill that row of the card and send the job to its next process."
       />
       <Tabs value={String(stage)} onValueChange={(t) => setParams({ stage: t }, { replace: true })}>
         <TabsList>
@@ -609,28 +725,51 @@ export default function ProcessPage() {
                     </div>
                   ),
                 },
-                {
-                  header: s.n === 1 ? "Received" : "From last stage",
-                  cell: (d) => (
-                    <div className="max-w-[260px] text-sm">
-                      <div className="truncate text-ink-2">{summary(d) || <Nil>Nothing recorded</Nil>}</div>
-                      <div className="text-ink-3">Here since {fmtDateTime(d.stage_updated_at)}</div>
-                    </div>
-                  ),
-                },
+                s.n <= 6
+                  ? {
+                      header: "Current step",
+                      cell: (d) =>
+                        d.current_step ? (
+                          <div className="max-w-[280px] text-sm">
+                            <div className="truncate font-medium text-foreground">
+                              <span className="tnum">{d.current_step.sequence_no ?? d.current_step.sr_no}.</span> {d.current_step.process_name}{" "}
+                              <span className="font-normal text-ink-3">({d.current_step.machine_name})</span>
+                            </div>
+                            <div className="truncate text-ink-3">
+                              Then: {d.next_step ? `${d.next_step.process_name} (${d.next_step.machine_name})` : "quality check"}
+                            </div>
+                          </div>
+                        ) : (
+                          <Nil>{d.job_card_id ? "No process sequence on the card" : "No job card yet"}</Nil>
+                        ),
+                    }
+                  : {
+                      header: "From last stage",
+                      cell: (d) => (
+                        <div className="max-w-[260px] text-sm">
+                          <div className="truncate text-ink-2">{summary(d) || <Nil>Nothing recorded</Nil>}</div>
+                          <div className="text-ink-3">Here since {fmtDateTime(d.stage_updated_at)}</div>
+                        </div>
+                      ),
+                    },
                 {
                   header: <span className="sr-only">Actions</span>,
                   className: "text-right",
                   cell: (d) => (
                     <div className="flex items-center justify-end gap-1">
-                      {s.n < 8 && canMove(s.n) && (
-                        <Button size="sm" variant="outline" onClick={() => setWorking(d)}>
-                          {s.n === 7 ? "Check" : "Complete"} <ArrowRight />
+                      {s.n <= 6 && d.current_step && (canMove(s.n) || (d.current_step.process_id != null && !!user?.process_ids.includes(d.current_step.process_id))) && (
+                        <Button size="sm" variant="outline" onClick={() => setStepJob(d)}>
+                          Complete step <ArrowRight />
                         </Button>
                       )}
-                      {s.n < 8 && !canMove(s.n) && d.job_card_id && !!user?.process_ids.length && (
+                      {s.n <= 6 && !d.current_step && d.job_card_id && canMove(s.n) && (
                         <Button size="sm" variant="outline" onClick={() => setWorking(d)}>
-                          Fill job card
+                          Move on <ArrowRight />
+                        </Button>
+                      )}
+                      {s.n === 7 && canMove(s.n) && (
+                        <Button size="sm" variant="outline" onClick={() => setWorking(d)}>
+                          Check <ArrowRight />
                         </Button>
                       )}
                       <DropdownMenu>
@@ -643,11 +782,6 @@ export default function ProcessPage() {
                           <DropdownMenuItem onClick={() => setHistory(d)}>
                             <History /> Stage history
                           </DropdownMenuItem>
-                          {can("drawings.write") && s.n >= 3 && s.n <= 6 && (
-                            <DropdownMenuItem onClick={() => move.mutate({ id: d.drawing_id, to_stage: s.n + 1, skipped: true })}>
-                              <SkipForward /> Skip {s.short.toLowerCase()}
-                            </DropdownMenuItem>
-                          )}
                           {can("drawings.write") && s.n > 1 && (
                             <>
                               <DropdownMenuSeparator />
@@ -667,6 +801,7 @@ export default function ProcessPage() {
         ))}
       </Tabs>
       <StageDialog job={working} onClose={() => setWorking(null)} />
+      <StepDialog job={stepJob} onClose={() => setStepJob(null)} />
       <HistoryDialog job={history} onClose={() => setHistory(null)} />
       <JobCardRouteDialog line={routeLine} customerPo={routeLine ? customerPo(routeLine.po_id) : null} open={!!routeLine} onOpenChange={(o) => !o && setRouteLine(null)} />
     </Page>

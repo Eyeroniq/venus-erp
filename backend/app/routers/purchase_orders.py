@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app import schemas
+from app import schemas, workflow
 from app.database import get_db
 from app.models import Company, Drawing, DrawingStageHistory, JobCard, PurchaseOrder, TaskGroup, User
 from app.po_parser import parse_pdf
@@ -333,3 +333,61 @@ def stage_history(drawing_id: str, db: Session = Depends(get_db)):
 @router.get("/stages", response_model=dict[int, str])
 def list_stages():
     return schemas.STAGES
+
+
+@router.post("/drawings/{drawing_id}/complete-step", response_model=schemas.DrawingOut)
+def complete_step(drawing_id: str, body: schemas.StepComplete, db: Session = Depends(get_db), current: User = Depends(get_current_user)):
+    """Record the job's current job-card step and move it on to the next process in its sequence."""
+    drawing = db.scalar(select(Drawing).options(*DRAWING_LOAD).where(Drawing.drawing_id == drawing_id))
+    if not drawing:
+        raise HTTPException(404, "Drawing not found")
+    jc = drawing.job_card
+    if not jc:
+        raise HTTPException(422, "Create the job card for this job first.")
+    step = workflow.current_step(jc)
+    if not step:
+        raise HTTPException(409, "Every process on the job card is done; the job is at quality check.")
+    if body.operation_id != step.operation_id:
+        raise HTTPException(409, f"The current step is {step.sequence_no or step.sr_no}. {step.process_name} ({step.machine_name}).")
+    supervisor = has_permission(current, "drawings.write")
+    if not supervisor and step.process_id not in {p.process_id for p in current.processes}:
+        raise HTTPException(403, f"You are not assigned to {step.machine_name}: {step.process_name}.")
+    if step.stage == 1 and not body.raw_material_checked:
+        raise HTTPException(422, "Check the raw material before cutting is signed off.")
+
+    data = body.model_dump(exclude_unset=True, exclude={"operation_id", "raw_material_checked", "surface_treatments", "surface_treatment_other", "note"})
+    for k, v in data.items():
+        setattr(step, k, v)
+    if not step.operator_name:
+        step.operator_name = current.full_name or current.username
+    if not step.work_date:
+        step.work_date = date.today()
+    step.done = True
+    if body.surface_treatments is not None:
+        bad = set(body.surface_treatments) - set(schemas.SURFACE_TREATMENTS)
+        if bad:
+            raise HTTPException(422, f"Unknown surface treatment: {', '.join(sorted(bad))}")
+        jc.surface_treatments = body.surface_treatments
+    if body.surface_treatment_other is not None:
+        jc.surface_treatment_other = body.surface_treatment_other or None
+    if not jc.start_date:
+        jc.start_date = date.today()
+
+    from_stage = drawing.stage
+    db.flush()
+    workflow.sync_stage(drawing, jc)
+    nxt = workflow.current_step(jc)
+    details = {
+        "step": f"{step.sequence_no or step.sr_no}. {step.process_name} ({step.machine_name})",
+        **({"observation": step.observation} if step.observation else {}),
+        **({"raw_material_checked": True} if body.raw_material_checked else {}),
+    }
+    drawing.stage_details = {**(drawing.stage_details or {}), str(from_stage): {**details, "by": current.full_name or current.username, "at": datetime.now().isoformat(timespec="minutes")}}
+    db.add(DrawingStageHistory(
+        drawing_id=drawing_id, from_stage=from_stage, to_stage=drawing.stage,
+        details={**details, "next": f"{nxt.process_name} ({nxt.machine_name})" if nxt else "Quality check"},
+        note=body.note, user_id=current.user_id,
+    ))
+    db.commit()
+    db.expire_all()
+    return drawing_out(db.scalar(select(Drawing).options(*DRAWING_LOAD).where(Drawing.drawing_id == drawing_id)))

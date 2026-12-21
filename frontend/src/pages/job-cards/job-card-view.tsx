@@ -1,5 +1,5 @@
 import { Link, useNavigate, useParams } from "react-router-dom"
-import { Download, ExternalLink, MoreHorizontal, Pencil, Printer, Trash2 } from "lucide-react"
+import { Check, Download, ExternalLink, MoreHorizontal, Pencil, Printer, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -8,11 +8,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Empty, ErrorState, Facts, Nil, Page, PageHeader, Pill, Section } from "@/components/common"
+import { Empty, ErrorState, Facts, Nil, Page, PageHeader, Pill, ProgressBar, Section } from "@/components/common"
 import { useConfirm } from "@/components/confirm-dialog"
 import { useAuth } from "@/lib/auth"
 import { fmtDate, fmtDateTime, fmtNumber } from "@/lib/format"
 import { useDeleteJobCard, useJobCard, useJobCardDrawing } from "@/lib/queries"
+import { cn } from "@/lib/utils"
 import { JobCardSheets } from "./job-card-sheet"
 import { jobCardTone } from "./job-cards-page"
 
@@ -73,6 +74,12 @@ export default function JobCardViewPage() {
     )
 
 
+  const route = jc.operations
+    .filter((o) => o.required)
+    .sort((a, b) => (a.sequence_no ?? 10000) - (b.sequence_no ?? 10000) || (a.sr_no ?? 0) - (b.sr_no ?? 0))
+  const current = route.find((o) => !o.done)
+  const complete = route.length ? Math.round((route.filter((o) => o.done).length * 100) / route.length) : 0
+
   return (
     <Page>
       <PageHeader
@@ -120,7 +127,11 @@ export default function JobCardViewPage() {
           { label: "Customer", value: jc.customer_name ?? <Nil>Not set</Nil>, hint: jc.po_number ? `P.O. ${jc.po_number}` : undefined },
           { label: "Quantity / batch", value: fmtNumber(jc.quantity), hint: jc.estimated_time ? `Estimated ${jc.estimated_time}` : undefined },
           { label: "Start date", value: fmtDate(jc.start_date), hint: jc.completion_date ? `Completed ${fmtDate(jc.completion_date)}` : "Not completed" },
-          { label: "Processes", value: `${jc.operations_done} of ${jc.operation_count}`, hint: "needed rows done" },
+          {
+            label: "Completed",
+            value: `${complete}%`,
+            hint: `${jc.operations_done} of ${jc.operation_count} processes done`,
+          },
         ]}
       />
 
@@ -133,6 +144,40 @@ export default function JobCardViewPage() {
           .
         </p>
       )}
+
+      <Section title="Process sequence" description="The order this job goes through its processes. Each one is filled in on the Process tab with Complete step.">
+        {route.length === 0 ? (
+          <Empty compact title="No sequence set" description="Open Job card on the order line and click the processes in order." />
+        ) : (
+          <div className="space-y-3">
+            <div className="flex items-center gap-3">
+              <ProgressBar value={complete} tone={complete === 100 ? "success" : "ink"} className="w-full max-w-md" />
+              <span className="text-md font-semibold tnum">{complete}% complete</span>
+            </div>
+            <ol className="flex flex-wrap gap-2">
+              {route.map((o) => {
+                const isNow = current?.operation_id === o.operation_id
+                return (
+                  <li
+                    key={o.operation_id}
+                    className={cn(
+                      "flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm",
+                      o.done ? "border-success/40 bg-success-soft text-success" : isNow ? "border-foreground font-medium" : "border-rule text-ink-3",
+                    )}
+                  >
+                    <span className="tnum">{o.sequence_no ?? o.sr_no}</span>
+                    {o.done && <Check className="h-3.5 w-3.5" />}
+                    <span>
+                      {o.process_name} <span className="opacity-70">({o.machine_name})</span>
+                    </span>
+                    {isNow && <span className="rounded bg-foreground px-1.5 text-xs text-paper">now</span>}
+                  </li>
+                )
+              })}
+            </ol>
+          </div>
+        )}
+      </Section>
 
       <Section
         title="Job card"

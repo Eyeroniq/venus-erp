@@ -265,3 +265,26 @@ export const useJobCardProgress = () => {
     onError: (e: Error) => toast({ title: "The job card was not updated", description: e.message, variant: "destructive" }),
   })
 }
+
+export interface StepInput {
+  operation_id: number
+  operator_name?: string | null
+  work_date?: string | null
+  required_dimension?: string | null
+  observation?: string | null
+  qty_inspected?: number | null
+  qty_accepted?: number | null
+  qty_rework?: number | null
+  qty_rejected?: number | null
+  remarks?: string | null
+  raw_material_checked?: boolean
+  surface_treatments?: string[]
+  surface_treatment_other?: string | null
+  note?: string | null
+}
+/** Record the job's current job-card step; the job moves on to the next process in its sequence. */
+export const useCompleteStep = () =>
+  useWrite(
+    ({ id, ...b }: StepInput & { id: string }) => api.post<Drawing>(`/api/drawings/${id}/complete-step`, b),
+    (d) => (d.current_step ? `${d.part_number || d.drawing_name}: next is ${d.current_step.process_name} (${d.current_step.machine_name})` : `${d.part_number || d.drawing_name}: all processes done, ready for quality check`),
+  )

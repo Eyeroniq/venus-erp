@@ -129,6 +129,9 @@ class DrawingOut(BaseModel):
     job_card_id: str | None = None
     job_card_required: int = 0
     job_card_done: int = 0
+    # the job card row the job is at now, and the one after it
+    current_step: "StepOut | None" = None
+    next_step: "StepOut | None" = None
 
 
 STAGES = {
@@ -141,6 +144,36 @@ STAGES = {
     7: "Quality check and dispatch",
     8: "Done",
 }
+
+
+class StepOut(BaseModel):
+    operation_id: int
+    process_id: int | None
+    sr_no: int
+    sequence_no: int | None
+    machine_name: str
+    process_name: str
+    stage: int | None
+    required_dimension: str | None
+
+
+class StepComplete(BaseModel):
+    """What the operator records for the current step of the job card."""
+
+    operation_id: int
+    operator_name: str | None = None
+    work_date: date | None = None
+    required_dimension: str | None = None
+    observation: str | None = None
+    qty_inspected: float | None = Field(default=None, ge=0)
+    qty_accepted: float | None = Field(default=None, ge=0)
+    qty_rework: float | None = Field(default=None, ge=0)
+    qty_rejected: float | None = Field(default=None, ge=0)
+    remarks: str | None = None
+    raw_material_checked: bool | None = None
+    surface_treatments: list[str] | None = None
+    surface_treatment_other: str | None = None
+    note: str | None = None
 
 
 class StageMove(BaseModel):
@@ -591,3 +624,6 @@ class JobCardSummary(BaseModel):
 
 class JobCardOut(JobCardFields, JobCardSummary):
     operations: list[JobCardOperationOut]
+
+
+DrawingOut.model_rebuild()

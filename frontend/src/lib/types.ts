@@ -105,6 +105,20 @@ export interface Drawing {
   /** rows the job needs on its card, and how many are done */
   job_card_required: number
   job_card_done: number
+  /** the job card row the job is at now (lowest open sequence), and the one after */
+  current_step: Step | null
+  next_step: Step | null
+}
+
+export interface Step {
+  operation_id: number
+  process_id: number | null
+  sr_no: number
+  sequence_no: number | null
+  machine_name: string
+  process_name: string
+  stage: number | null
+  required_dimension: string | null
 }
 
 export interface StageHistory {

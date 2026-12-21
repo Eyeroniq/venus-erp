@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from app import models, schemas
+from app import models, schemas, workflow
 
 
 def pct(done: int, total: int) -> int:
@@ -14,7 +14,18 @@ def _job_card_progress(d: models.Drawing) -> dict:
     if not jc:
         return {}
     req = [o for o in jc.operations if o.required]
-    return {"job_card_id": jc.job_card_id, "job_card_required": len(req), "job_card_done": sum(1 for o in req if o.done)}
+    steps = [o for o in workflow.route(jc) if not o.done]
+    step = lambda o: schemas.StepOut(  # noqa: E731
+        operation_id=o.operation_id, process_id=o.process_id, sr_no=o.sr_no, sequence_no=o.sequence_no, machine_name=o.machine_name,
+        process_name=o.process_name, stage=o.stage, required_dimension=o.required_dimension,
+    )
+    return {
+        "job_card_id": jc.job_card_id,
+        "job_card_required": len(req),
+        "job_card_done": sum(1 for o in req if o.done),
+        "current_step": step(steps[0]) if steps else None,
+        "next_step": step(steps[1]) if len(steps) > 1 else None,
+    }
 
 
 def drawing_out(d: models.Drawing) -> schemas.DrawingOut:

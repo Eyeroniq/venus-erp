@@ -109,3 +109,40 @@ def test_worker_fills_only_rows_they_are_qualified_for(client):
     assert w.post(url, json={"operations": [{"operation_id": cut_op["operation_id"], "operator_name": "Cutter", "done": True}]}).status_code == 200
     assert w.post(url, json={"operations": [{"operation_id": lathe_op["operation_id"], "done": True}]}).status_code == 403
     assert w.post(url, json={"approved_by": "me"}).status_code == 403
+
+
+def test_job_follows_its_job_card_sequence(client):
+    procs = client.get("/api/processes").json()
+    pick = lambda m, p: next(x for x in procs if x["machine_name"] == m and x["process_name"] == p)
+    cutting, vmc, lathe, engrave = pick("Cutting Mc.", "Cutting"), pick("VMC", "Drilling"), pick("Lathe Mc.", "Machining"), pick("Engraving Mc.", "Identification")
+    company = client.post("/api/companies", json={"company_name": "Sequence Co"}).json()["company_id"]
+    d = client.post("/api/purchase-orders", json={"company_id": company, "deadline_date": str(date.today() + timedelta(days=9)),
+                                                  "drawings": [{"drawing_name": "Shaft", "part_number": "8-110-606-327", "quantity": 3}]}).json()["drawings"][0]
+    # route: 1 cutting, 2 VMC drilling, 3 lathe machining (back to stage 2), 4 engraving
+    seq = {cutting["process_id"]: 1, vmc["process_id"]: 2, lathe["process_id"]: 3, engrave["process_id"]: 4}
+    rows = [{"process_id": p["process_id"], "machine_name": p["machine_name"], "process_name": p["process_name"],
+             "required": p["process_id"] in seq, "sequence_no": seq.get(p["process_id"])} for p in procs]
+    client.post("/api/job-cards", json={"drawing_number": "8-110-606-327", "drawing_id": d["drawing_id"], "quantity": 3, "operations": rows})
+
+    line = lambda: client.get(f"/api/drawings/{d['drawing_id']}").json()
+    now = line()
+    assert now["stage"] == 1 and now["current_step"]["process_name"] == "Cutting" and now["next_step"]["machine_name"] == "VMC"
+    step = lambda **kw: client.post(f"/api/drawings/{d['drawing_id']}/complete-step", json={"operation_id": line()["current_step"]["operation_id"], **kw})
+
+    assert step(observation="ok").status_code == 422  # raw material not checked
+    # only the current step can be completed
+    other = client.post(f"/api/drawings/{d['drawing_id']}/complete-step", json={"operation_id": now["next_step"]["operation_id"], "raw_material_checked": True})
+    assert other.status_code == 409
+    r = step(raw_material_checked=True, observation="106 x 50", qty_inspected=3, qty_accepted=3)
+    assert r.json()["stage"] == 3 and r.json()["current_step"]["machine_name"] == "VMC"  # sequence 2 is a stage-3 process
+    assert step().json()["stage"] == 2  # sequence 3: lathe, back on machining
+    assert step().json()["stage"] == 5  # engraving
+    done = step(remarks="marked")
+    assert done.json()["stage"] == 7 and done.json()["current_step"] is None
+    assert (done.json()["job_card_done"], done.json()["job_card_required"]) == (4, 4)
+    card = client.get(f"/api/job-cards/{done.json()['job_card_id']}").json()
+    cut = next(o for o in card["operations"] if o["process_name"] == "Cutting")
+    assert cut["done"] and cut["observation"] == "106 x 50" and cut["operator_name"] and cut["work_date"] == str(date.today())
+    assert card["start_date"] == str(date.today())
+    left = client.post(f"/api/drawings/{d['drawing_id']}/complete-step", json={"operation_id": cut["operation_id"]})
+    assert left.status_code == 409  # nothing left; QC next
