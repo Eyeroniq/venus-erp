@@ -23,6 +23,8 @@ interface OrderGroup {
   done: number
   needed: number
   cards: number
+  /** average completion of every part on the order (parts without a card count as 0) */
+  percent: number
 }
 
 function PartRow({ d, card, onRoute }: { d: Drawing; card?: JobCardSummary; onRoute: (d: Drawing) => void }) {
@@ -75,9 +77,21 @@ function PartRow({ d, card, onRoute }: { d: Drawing; card?: JobCardSummary; onRo
       </div>
       <div className="flex justify-end">
         {d.job_card_id ? (
-          <Button size="sm" variant="ghost" asChild>
-            <Link to={`/job-cards/${d.job_card_id}`}>Open</Link>
-          </Button>
+          <div className="flex gap-1">
+            {can("jobcards.manage") && (
+              <>
+                <Button size="sm" variant="ghost" onClick={() => onRoute(d)}>
+                  Sequence
+                </Button>
+                <Button size="sm" variant="ghost" asChild>
+                  <Link to={`/job-cards/${d.job_card_id}/edit`}>Edit</Link>
+                </Button>
+              </>
+            )}
+            <Button size="sm" variant="outline" asChild>
+              <Link to={`/job-cards/${d.job_card_id}`}>Open</Link>
+            </Button>
+          </div>
         ) : (
           can("jobcards.manage") && (
             <Button size="sm" variant="outline" onClick={() => onRoute(d)}>
@@ -121,6 +135,7 @@ export default function JobCardsPage() {
         done: 0,
         needed: 0,
         cards: 0,
+        percent: 0,
       }
       g.customerPo ||= order?.customer_po_number ?? card?.po_number ?? null
       g.lines.push(d)
@@ -130,6 +145,10 @@ export default function JobCardsPage() {
         g.done += d.stage === 8 ? d.job_card_required : d.job_card_done
       }
       m.set(d.po_id, g)
+    }
+    for (const g of m.values()) {
+      const parts = g.lines.map((l) => (l.stage === 8 ? 100 : l.job_card_id ? pct(l.job_card_done, l.job_card_required) : 0))
+      g.percent = parts.length ? Math.round(parts.reduce((a, b) => a + b, 0) / parts.length) : 0
     }
     const q = query.trim().toLowerCase()
     return [...m.values()]
@@ -170,7 +189,7 @@ export default function JobCardsPage() {
         <ul className="space-y-3">
           {groups.map((g) => {
             const isOpen = open.has(g.po_id)
-            const p = pct(g.done, g.needed)
+            const p = g.percent
             return (
               <li key={g.po_id} className="overflow-hidden rounded-lg border border-rule">
                 <button
@@ -192,7 +211,7 @@ export default function JobCardsPage() {
                   </span>
                   <span className="flex items-center gap-2.5">
                     <ProgressBar value={p} tone={p === 100 ? "success" : "ink"} className="w-28" />
-                    <span className="w-10 text-right text-sm font-medium tnum">{g.needed ? `${p}%` : "0%"}</span>
+                    <span className="w-10 text-right text-sm font-medium tnum">{p}%</span>
                   </span>
                 </button>
                 {isOpen && (

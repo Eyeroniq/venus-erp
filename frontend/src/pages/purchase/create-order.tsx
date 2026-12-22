@@ -246,8 +246,8 @@ export default function CreatePurchaseOrderPage() {
           hsn_code: r.hsn_code,
         })),
       })
-      // new orders start on the shop floor at 1. Cutting
-      navigate(`/process?stage=1&q=${po.po_id}`)
+      // next: set the job card sequence for each part; parts then appear on the Process tab
+      navigate(`/purchase/${po.po_id}?setup=1`)
     } catch {
       // the mutation already showed the reason
     }

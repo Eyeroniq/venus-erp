@@ -224,6 +224,7 @@ export default function PurchaseOrderDetailPage() {
     )
 
   const overdue = !po.status && daysUntil(po.deadline_date) < 0
+  const withoutCard = po.drawings.filter((d) => !d.job_card_id && !d.dispatch)
   const openDrawings = po.drawings.filter((d) => !d.dispatch).length
   // one filled button per view: completing the order is the main action only once everything has shipped
   const readyToComplete = !po.status && po.drawings.length > 0 && openDrawings === 0
@@ -305,6 +306,22 @@ export default function PurchaseOrderDetailPage() {
         </p>
       )}
 
+      {withoutCard.length > 0 && can("jobcards.manage") && (
+        <div className="flex flex-wrap items-center gap-4 rounded-lg border border-signal/40 bg-signal-soft px-4 py-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-base font-medium text-foreground">
+              Next: set the job card sequence for {withoutCard.length === po.drawings.length ? "each part" : `${withoutCard.length} more ${withoutCard.length === 1 ? "part" : "parts"}`}
+            </p>
+            <p className="text-sm text-ink-2">
+              Click the processes in the order each part goes through them. A part appears on the Process tab at its first process as soon as its sequence is set.
+            </p>
+          </div>
+          <Button onClick={() => setRouteLine(withoutCard[0])}>
+            <ClipboardCheck /> Set sequence for {withoutCard[0].part_number || withoutCard[0].drawing_name}
+          </Button>
+        </div>
+      )}
+
       <Section
         title="Line items"
         description={`${po.drawing_count} parts, ${fmtNumber(po.total_quantity)} units in all; ${openDrawings} still in production.`}
@@ -365,7 +382,17 @@ export default function PurchaseOrderDetailPage() {
       <EditOrderDialog po={po} open={editOpen} onOpenChange={setEditOpen} />
       <DrawingDialog open={drawingDialog.open} onOpenChange={(o) => setDrawingDialog({ ...drawingDialog, open: o })} poId={po.po_id} drawing={drawingDialog.drawing} />
       <TaskDialog open={taskOpen} onOpenChange={setTaskOpen} poId={po.po_id} drawingId={taskDrawing} />
-      <JobCardRouteDialog line={routeLine} customerPo={po.customer_po_number} open={!!routeLine} onOpenChange={(o) => !o && setRouteLine(null)} />
+      <JobCardRouteDialog
+        line={routeLine}
+        customerPo={po.customer_po_number}
+        open={!!routeLine}
+        onOpenChange={(o) => !o && setRouteLine(null)}
+        onSaved={(saved) => {
+          // walk through the parts that still need a sequence
+          const next = withoutCard.find((d) => d.drawing_id !== saved.drawing_id)
+          if (next) setTimeout(() => setRouteLine(next), 250)
+        }}
+      />
     </Page>
   )
 }

@@ -31,11 +31,14 @@ export function JobCardRouteDialog({
   customerPo,
   open,
   onOpenChange,
+  onSaved,
 }: {
   line: Drawing | null
   customerPo?: string | null
   open: boolean
   onOpenChange: (o: boolean) => void
+  /** called after the sequence is saved, e.g. to open the next part */
+  onSaved?: (line: Drawing) => void
 }) {
   const { data: processes = [], isLoading: loadingProcesses } = useProcesses()
   const card = useJobCard(open ? (line?.job_card_id ?? undefined) : undefined)
@@ -113,6 +116,7 @@ export function JobCardRouteDialog({
           operations: ops,
         })
       onOpenChange(false)
+      onSaved?.(line)
     } catch {
       // shown by the mutation
     }

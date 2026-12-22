@@ -121,15 +121,27 @@ user's group (403 with a reason) and the menu only shows their pages; `GET /api/
 Operator roles: in Employees, tick the processes each person runs. On the Process tab they can fill in those rows of
 a job card ("Fill job card"); moving jobs between stages stays with Production and Admin.
 
-## Process and job cards
+## Workflow: purchase order to finished job card
 
-Every order line is a job named by its drawing number (e.g. 8-110-606-327) and moves through 8 stages on the
-Process tab: 1 Cutting, 2 Machining, 3 VMC/Drilling/CNC, 4 Grinding, 5 Engraving, 6 Surface treatment,
-7 QC and dispatch, 8 Done. Before a job leaves cutting it needs its job card (VE/QA/04): created by hand with all
-28 processes, the ones this job needs ticked and their required dimensions entered. At each stage the dialog shows
-that stage's rows of the card (each process belongs to a stage, set in Settings); they are filled in and ticked done
-before the job moves on. QC fills the sign-off, and dispatch sets the completion date, so the finished job has a
-fully filled card, shown in the same two-sheet layout as the Excel form.
+1. **Purchase order.** *Purchase orders → New purchase order → Choose PDF*. The customer's PO PDF fills in the
+   customer, PO number, dates, terms and every line (drawing number, description, quantity, rate, delivery date).
+   Check it and create the order.
+2. **Job card sequence.** The order page asks for each part's sequence: *Job card* opens all 28 processes of the
+   VE/QA/04 card; click them in the order the part goes through them (first click = 1, next = 2 ...; click again to
+   remove). Saving creates the job card, named by the drawing number, and opens the next part.
+3. **Process.** A part appears on the Process tab at its first process as soon as its sequence is set (the tab is
+   the stage that process belongs to). *Complete step* records operator, date, required dimension, observation,
+   inspected/accepted/rework/rejected quantities and remarks into that row of the job card, ticks it done and sends
+   the part to the next process in its sequence. Cutting asks for the raw-material check.
+4. **Quality check and dispatch.** When every process is done the part waits at QC; passing it records the sign-off
+   (inspected by, approved by, down time) and dispatches it. The job card gets its start and completion dates.
+5. **Job cards.** *Job cards* lists purchase orders with their completion; open one to see its parts, open a part
+   to see its job card in the two-sheet VE/QA/04 layout, filled as far as production has got. *Sequence* changes the
+   route, *Edit* changes anything on the card.
+
+Each process belongs to a stage (Settings → Job card processes): 1 Cutting, 2 Machining (milling, lathe),
+3 VMC/Drilling/CNC (DRO, VMC, drill, welding), 4 Grinding, 5 Engraving, 6 Surface treatment, 7 QC and dispatch,
+8 Done.
 
 ## Design system
 

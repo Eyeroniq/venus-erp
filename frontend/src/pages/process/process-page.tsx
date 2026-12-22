@@ -622,11 +622,14 @@ export default function ProcessPage() {
   const [history, setHistory] = useState<Drawing | null>(null)
   const [routeLine, setRouteLine] = useState<Drawing | null>(null)
 
+  // a part enters Process once its job card sequence is set (or once it reached QC/dispatch)
+  const onFloor = useMemo(() => (q.data ?? []).filter((d) => d.stage >= 7 || (d.job_card_id && d.job_card_required > 0)), [q.data])
+  const waiting = useMemo(() => (q.data ?? []).filter((d) => d.stage < 7 && !(d.job_card_id && d.job_card_required > 0)), [q.data])
   const counts = useMemo(() => {
     const c: Record<number, number> = {}
-    for (const d of q.data ?? []) c[d.stage] = (c[d.stage] ?? 0) + 1
+    for (const d of onFloor) c[d.stage] = (c[d.stage] ?? 0) + 1
     return c
-  }, [q.data])
+  }, [onFloor])
   const customerPo = (poId: string) => orders.find((o) => o.po_id === poId)?.customer_po_number
   const canMove = (s: number) => can("drawings.write") || (s === 7 && can("tasks.inspect"))
 
@@ -636,6 +639,19 @@ export default function ProcessPage() {
         title="Process"
         description="Every order line follows the process sequence on its job card. Complete the current step to fill that row of the card and send the job to its next process."
       />
+      {waiting.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg bg-paper-2 px-4 py-3 text-base">
+          <span className="min-w-0 flex-1">
+            <span className="font-medium">
+              {waiting.length} {waiting.length === 1 ? "part is" : "parts are"} waiting for a job card sequence.
+            </span>{" "}
+            <span className="text-ink-3">They appear here at their first process once the sequence is set.</span>
+          </span>
+          <Button size="sm" variant="outline" asChild>
+            <Link to="/job-cards">Open job cards</Link>
+          </Button>
+        </div>
+      )}
       <Tabs value={String(stage)} onValueChange={(t) => setParams({ stage: t }, { replace: true })}>
         <TabsList>
           {STAGES.map((s) => (
@@ -654,7 +670,7 @@ export default function ProcessPage() {
               {s.hint}
             </p>
             <DataTable
-              rows={q.data?.filter((d) => d.stage === s.n)}
+              rows={q.data && onFloor.filter((d) => d.stage === s.n)}
               isLoading={q.isLoading}
               error={q.error}
               onRetry={() => q.refetch()}
@@ -664,7 +680,7 @@ export default function ProcessPage() {
               searchParam="q"
               empty={{
                 title: s.n === 8 ? "No finished jobs yet" : `Nothing at ${s.name.toLowerCase()}`,
-                description: s.n === 1 ? "Lines of new purchase orders land here." : "Jobs show up here when they are sent from the stage before.",
+                description: s.n === 7 ? "Parts come here when every process in their job card sequence is done." : "Parts come here when their next process in the job card sequence belongs to this stage.",
               }}
               columns={[
                 {
