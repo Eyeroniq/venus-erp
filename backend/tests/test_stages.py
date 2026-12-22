@@ -146,3 +146,42 @@ def test_job_follows_its_job_card_sequence(client):
     assert card["start_date"] == str(date.today())
     left = client.post(f"/api/drawings/{d['drawing_id']}/complete-step", json={"operation_id": cut["operation_id"]})
     assert left.status_code == 409  # nothing left; QC next
+
+
+def test_operator_sees_and_completes_only_their_process(client):
+    groups = {g["name"]: g["id"] for g in client.get("/api/user-groups").json()}
+    procs = client.get("/api/processes").json()
+    cutting = next(p for p in procs if p["machine_name"] == "Cutting Mc.")
+    lathe = next(p for p in procs if p["machine_name"] == "Lathe Mc." and p["process_name"] == "Machining")
+
+    def login(name, pids):
+        client.post("/api/users", json={"username": name, "password": "secret12", "user_group": groups["Worker"], "process_ids": pids})
+        c = TestClient(app)
+        c.headers["Authorization"] = "Bearer " + c.post("/api/auth/login", data={"username": name, "password": "secret12"}).json()["access_token"]
+        return c
+
+    cutter, turner = login("only_cutter", [cutting["process_id"]]), login("only_turner", [lathe["process_id"]])
+    company = client.post("/api/companies", json={"company_name": "Operator Co"}).json()["company_id"]
+    d = client.post("/api/purchase-orders", json={"company_id": company, "deadline_date": str(date.today() + timedelta(days=5)),
+                                                  "drawings": [{"drawing_name": "Bush", "part_number": "8-9-9", "quantity": 2}]}).json()["drawings"][0]
+    rows = [{"process_id": p["process_id"], "machine_name": p["machine_name"], "process_name": p["process_name"], "required": True, "sequence_no": i + 1}
+            for i, p in enumerate((cutting, lathe))]
+    jc = client.post("/api/job-cards", json={"drawing_number": "8-9-9", "drawing_id": d["drawing_id"], "operations": rows}).json()
+    ids = lambda c: {x["drawing_id"] for x in c.get("/api/drawings").json()}
+    cards = lambda c: {x["job_card_id"] for x in c.get("/api/job-cards").json()}
+
+    # at cutting: only the cutter sees it, and the turner can neither see nor complete it
+    assert d["drawing_id"] in ids(cutter) and d["drawing_id"] not in ids(turner)
+    assert jc["job_card_id"] in cards(cutter) and jc["job_card_id"] not in cards(turner)
+    assert turner.get(f"/api/drawings/{d['drawing_id']}").status_code == 404
+    step = client.get(f"/api/drawings/{d['drawing_id']}").json()["current_step"]["operation_id"]
+    assert turner.post(f"/api/drawings/{d['drawing_id']}/complete-step", json={"operation_id": step, "raw_material_checked": True}).status_code == 403
+    r = cutter.post(f"/api/drawings/{d['drawing_id']}/complete-step", json={"operation_id": step, "raw_material_checked": True, "observation": "ok"})
+    assert r.status_code == 200
+
+    # now at lathe: it moves to the turner's list and off the cutter's
+    assert d["drawing_id"] in ids(turner) and d["drawing_id"] not in ids(cutter)
+    assert jc["job_card_id"] not in cards(cutter)
+    assert cutter.get(f"/api/job-cards/{jc['job_card_id']}").status_code == 200  # still opens the card they worked on
+    # supervisors keep seeing everything
+    assert d["drawing_id"] in ids(client)

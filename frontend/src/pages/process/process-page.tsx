@@ -19,7 +19,7 @@ import { FormDialog } from "@/components/erp-forms"
 import { toast } from "@/hooks/use-toast"
 import { useAuth } from "@/lib/auth"
 import { daysUntil, dueLabel, fmtDate, fmtDateTime, fmtNumber, isoDate } from "@/lib/format"
-import { useCompleteStep, useDrawings, useJobCard, useJobCardProgress, useMoveStage, usePurchaseOrders, useStageHistory, type JobCardProgress } from "@/lib/queries"
+import { useCompleteStep, useDrawings, useProcesses, useJobCard, useJobCardProgress, useMoveStage, usePurchaseOrders, useStageHistory, type JobCardProgress } from "@/lib/queries"
 import { SURFACE_TREATMENTS, type Drawing, type JobCard, type JobCardOperation } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { JobCardRouteDialog } from "@/pages/job-cards/job-card-route-dialog"
@@ -613,7 +613,20 @@ function HistoryDialog({ job, onClose }: { job: Drawing | null; onClose: () => v
 export default function ProcessPage() {
   const { can, user } = useAuth()
   const [params, setParams] = useSearchParams()
-  const stage = Number(params.get("stage") ?? 1)
+  // operators (no supervisor or QA rights) only work on the processes in their operator roles
+  const operator = !(["drawings.write", "tasks.inspect", "orders.view", "production.view", "jobcards.manage"] as const).some((p) => can(p))
+  const processes = useProcesses()
+  const myProcesses = useMemo(
+    () => (operator ? (processes.data ?? []).filter((p) => user?.process_ids.includes(p.process_id)) : []),
+    [operator, processes.data, user],
+  )
+  const stages = useMemo(() => {
+    if (!operator) return STAGES
+    const mine = new Set(myProcesses.map((p) => p.stage))
+    return STAGES.filter((s) => mine.has(s.n))
+  }, [operator, myProcesses])
+  const asked = Number(params.get("stage") ?? stages[0]?.n ?? 1)
+  const stage = stages.some((s) => s.n === asked) ? asked : (stages[0]?.n ?? 1)
   const q = useDrawings()
   const { data: orders = [] } = usePurchaseOrders(undefined, can("orders.view"))
   const move = useMoveStage()
@@ -637,9 +650,19 @@ export default function ProcessPage() {
     <Page>
       <PageHeader
         title="Process"
-        description="Every order line follows the process sequence on its job card. Complete the current step to fill that row of the card and send the job to its next process."
+        description={
+          operator
+            ? `Jobs waiting at your processes: ${myProcesses.map((p) => `${p.process_name} (${p.machine_name})`).join(", ") || "none yet"}. Complete a step to fill your row of the job card; the job then moves on to its next process.`
+            : "Every order line follows the process sequence on its job card. Complete the current step to fill that row of the card and send the job to its next process."
+        }
       />
-      {waiting.length > 0 && (
+      {operator && !processes.isLoading && myProcesses.length === 0 && (
+        <div className="rounded-lg bg-paper-2 px-4 py-3 text-base">
+          <span className="font-medium">You have no processes assigned yet.</span>{" "}
+          <span className="text-ink-3">Ask an admin to add your processes (for example Cutting) to your user under Employees.</span>
+        </div>
+      )}
+      {!operator && waiting.length > 0 && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg bg-paper-2 px-4 py-3 text-base">
           <span className="min-w-0 flex-1">
             <span className="font-medium">
@@ -654,14 +677,14 @@ export default function ProcessPage() {
       )}
       <Tabs value={String(stage)} onValueChange={(t) => setParams({ stage: t }, { replace: true })}>
         <TabsList>
-          {STAGES.map((s) => (
+          {stages.map((s) => (
             <TabsTrigger key={s.n} value={String(s.n)}>
               <span className="tnum text-ink-3">{s.n}</span> {s.short}
               {!!counts[s.n] && <span className={cn("rounded-full px-1.5 text-sm tnum", s.n === 8 ? "bg-success-soft text-success" : "bg-paper-3 text-ink-2")}>{counts[s.n]}</span>}
             </TabsTrigger>
           ))}
         </TabsList>
-        {STAGES.map((s) => (
+        {stages.map((s) => (
           <TabsContent key={s.n} value={String(s.n)} className="space-y-3">
             <p className="text-base text-ink-3">
               <span className="font-medium text-foreground">

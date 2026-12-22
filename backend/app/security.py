@@ -116,6 +116,17 @@ def has_permission(user: User, permission: str) -> bool:
     return permission in permissions_for(user)
 
 
+# rights that let someone see the whole shop floor, not only their own processes
+OVERSIGHT = ("drawings.write", "tasks.inspect", "orders.view", "production.view", "jobcards.manage")
+
+
+def operator_processes(user: User) -> set[int] | None:
+    """For a shop-floor operator, the process ids in their operator roles; None for anyone who oversees all jobs."""
+    if any(has_permission(user, p) for p in OVERSIGHT):
+        return None
+    return {p.process_id for p in user.processes}
+
+
 def forbidden(user: User, permission: str) -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,

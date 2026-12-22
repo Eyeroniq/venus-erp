@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, selectinload, undefer
 from app import schemas, workflow
 from app.database import get_db
 from app.models import Company, Drawing, JobCard, JobCardOperation, Process, PurchaseOrder, User, user_processes
-from app.security import forbidden, get_current_user, has_permission, require, require_any
+from app.security import forbidden, get_current_user, has_permission, operator_processes, require, require_any
 
 router = APIRouter(prefix="/api", tags=["job cards"], dependencies=[Depends(get_current_user)])
 
@@ -209,9 +209,22 @@ def _check_one_per_line(db: Session, drawing_id: str | None, exclude: str | None
 
 
 @router.get("/job-cards", response_model=list[schemas.JobCardSummary], dependencies=[Depends(require("jobcards.view"))])
-def list_job_cards(db: Session = Depends(get_db)):
+def list_job_cards(db: Session = Depends(get_db), current: User = Depends(get_current_user)):
     q = select(JobCard).options(*LOAD).order_by(JobCard.created_at.desc(), JobCard.job_card_id.desc())
-    return [schemas.JobCardSummary(**_summary(jc)) for jc in db.scalars(q)]
+    mine = operator_processes(current)
+    return [schemas.JobCardSummary(**_summary(jc)) for jc in db.scalars(q) if mine is None or _waiting_for(jc, mine)]
+
+
+def _waiting_for(jc: JobCard, mine: set[int]) -> bool:
+    """The job is waiting at one of this operator's processes."""
+    step = workflow.current_step(jc)
+    return bool(step and step.process_id in mine)
+
+
+def _visible_to(jc: JobCard, current: User) -> bool:
+    """Operators open a card while it waits at their process, or once they have a row on it."""
+    mine = operator_processes(current)
+    return mine is None or any(o.required and o.process_id in mine for o in jc.operations)
 
 
 @router.get("/job-cards/surface-treatments", response_model=list[str])
@@ -220,8 +233,11 @@ def surface_treatments():
 
 
 @router.get("/job-cards/{job_card_id}", response_model=schemas.JobCardOut, dependencies=[Depends(require("jobcards.view"))])
-def get_job_card(job_card_id: str, db: Session = Depends(get_db)):
-    return _detail(_load(db, job_card_id))
+def get_job_card(job_card_id: str, db: Session = Depends(get_db), current: User = Depends(get_current_user)):
+    jc = _load(db, job_card_id)
+    if not _visible_to(jc, current):
+        raise HTTPException(404, "Job card not found")
+    return _detail(jc)
 
 
 @router.post("/job-cards", response_model=schemas.JobCardOut, status_code=201)
@@ -290,9 +306,9 @@ def remove_drawing(job_card_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/job-cards/{job_card_id}/drawing", dependencies=[Depends(require("jobcards.view"))])
-def get_drawing(job_card_id: str, db: Session = Depends(get_db)):
-    jc = db.scalar(select(JobCard).options(undefer(JobCard.drawing_file)).where(JobCard.job_card_id == job_card_id))
-    if not jc:
+def get_drawing(job_card_id: str, db: Session = Depends(get_db), current: User = Depends(get_current_user)):
+    jc = db.scalar(select(JobCard).options(undefer(JobCard.drawing_file), selectinload(JobCard.operations)).where(JobCard.job_card_id == job_card_id))
+    if not jc or not _visible_to(jc, current):
         raise HTTPException(404, "Job card not found")
     if not jc.drawing_file:
         raise HTTPException(404, "No drawing attached to this job card")

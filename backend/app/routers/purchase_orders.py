@@ -9,7 +9,7 @@ from app import schemas, workflow
 from app.database import get_db
 from app.models import Company, Drawing, DrawingStageHistory, JobCard, PurchaseOrder, TaskGroup, User
 from app.po_parser import parse_pdf
-from app.security import forbidden, get_current_user, has_permission, require, require_any
+from app.security import forbidden, get_current_user, has_permission, operator_processes, require, require_any
 from app.serializers import drawing_out, po_detail, po_out
 
 router = APIRouter(prefix="/api", tags=["purchase orders"], dependencies=[Depends(get_current_user)])
@@ -203,8 +203,21 @@ def delete_purchase_order(po_id: str, db: Session = Depends(get_db)):
 
 
 # ---------------- drawings ----------------
+def _at_my_process(d: Drawing, mine: set[int]) -> bool:
+    """An operator sees a job only while its current job-card step is one of their processes."""
+    jc = d.__dict__.get("job_card")
+    step = workflow.current_step(jc) if jc else None
+    return bool(step and step.process_id in mine)
+
+
 @router.get("/drawings", response_model=list[schemas.DrawingOut], dependencies=[Depends(require_any("process.view", "orders.view", "production.view"))])
-def list_drawings(po_id: str | None = None, dispatch: bool | None = None, stage: int | None = None, db: Session = Depends(get_db)):
+def list_drawings(
+    po_id: str | None = None,
+    dispatch: bool | None = None,
+    stage: int | None = None,
+    db: Session = Depends(get_db),
+    current: User = Depends(get_current_user),
+):
     q = select(Drawing).options(*DRAWING_LOAD).order_by(Drawing.drawing_id)
     if stage is not None:
         q = q.where(Drawing.stage == stage)
@@ -212,13 +225,15 @@ def list_drawings(po_id: str | None = None, dispatch: bool | None = None, stage:
         q = q.where(Drawing.po_id == po_id)
     if dispatch is not None:
         q = q.where(Drawing.dispatch.is_(dispatch))
-    return [drawing_out(d) for d in db.scalars(q)]
+    mine = operator_processes(current)
+    return [drawing_out(d) for d in db.scalars(q) if mine is None or _at_my_process(d, mine)]
 
 
 @router.get("/drawings/{drawing_id}", response_model=schemas.DrawingOut, dependencies=[Depends(require_any("process.view", "orders.view", "production.view"))])
-def get_drawing(drawing_id: str, db: Session = Depends(get_db)):
+def get_drawing(drawing_id: str, db: Session = Depends(get_db), current: User = Depends(get_current_user)):
     d = db.scalar(select(Drawing).options(*DRAWING_LOAD).where(Drawing.drawing_id == drawing_id))
-    if not d:
+    mine = operator_processes(current)
+    if not d or (mine is not None and not _at_my_process(d, mine)):
         raise HTTPException(404, "Drawing not found")
     return drawing_out(d)
 

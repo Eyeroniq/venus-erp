@@ -76,7 +76,9 @@ def test_job_card_flow_with_operator_roles_and_drawing(client):
     got = worker.get(f"/api/job-cards/{jc['job_card_id']}/drawing")
     assert got.status_code == 200 and got.content == TINY_PDF and got.headers["content-type"] == "application/pdf"
     assert worker.get("/api/job-cards").status_code == 200
-    assert any(c["drawing_number"] == "8-101-870-035" for c in worker.get("/api/job-cards").json())
+    # cutting is done and the card now waits at the lathe: off the cutter's list, but they can still open it
+    assert not any(c["drawing_number"] == "8-101-870-035" for c in worker.get("/api/job-cards").json())
+    assert worker.get(f"/api/job-cards/{jc['job_card_id']}").status_code == 200
 
     # only admins create or edit
     assert worker.post("/api/job-cards", json=body).status_code == 403

@@ -139,6 +139,10 @@ a job card ("Fill job card"); moving jobs between stages stays with Production a
    to see its job card as one VE/QA/04 sheet with all 28 processes, filled as far as production has got. *Sequence* changes the
    route, *Edit* changes anything on the card.
 
+**Operators.** A Worker sees only the jobs whose current step is one of the processes in their user (Employees →
+operator roles), for example only Cutting jobs, and can complete only those steps, filling just that row of the job
+card. Once the step is done the job moves to the next operator's list. Admin, Production and QA see every job.
+
 Each process belongs to a stage (Settings → Job card processes): 1 Cutting, 2 Machining (milling, lathe),
 3 VMC/Drilling/CNC (DRO, VMC, drill, welding), 4 Grinding, 5 Engraving, 6 Surface treatment, 7 QC and dispatch,
 8 Done.
