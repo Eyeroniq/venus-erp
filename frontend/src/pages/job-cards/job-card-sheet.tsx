@@ -4,9 +4,8 @@ import { SURFACE_TREATMENTS, type JobCard, type JobCardOperation } from "@/lib/t
 import { cn } from "@/lib/utils"
 
 /*
-  The job card exactly as the VE/QA/04 Excel sheets lay it out: two sheets ("Inprocess 1" rows 1-15,
-  "Inprocess 2" rows 16-28), same header block, columns and footer. Done rows get a tick; rows the job
-  needs but that are not done yet are shaded.
+  The VE/QA/04 job card as one sheet: the header block, all 28 process rows and the sign-off footer.
+  Done rows get a tick; rows the job needs but that are not done yet are shaded.
 */
 
 const isSurfaceRow = (o: JobCardOperation) => o.process_name.toLowerCase() === "surface treatment"
@@ -122,9 +121,9 @@ function Row({ o, jc }: { o: JobCardOperation; jc: JobCard }) {
   )
 }
 
-function Sheet({ jc, rows, title, footer }: { jc: JobCard; rows: JobCardOperation[]; title: string; footer: "1" | "2" }) {
+function Sheet({ jc, rows }: { jc: JobCard; rows: JobCardOperation[] }) {
   return (
-    <section className="job-card-sheet space-y-0 overflow-x-auto rounded-sm bg-paper text-ink" aria-label={title}>
+    <section className="job-card-sheet space-y-0 overflow-x-auto rounded-sm bg-paper text-ink" aria-label="Job card">
       <div className="min-w-[980px]">
         <Header jc={jc} />
         <table className="w-full border-collapse text-sm">
@@ -170,7 +169,7 @@ function Sheet({ jc, rows, title, footer }: { jc: JobCard; rows: JobCardOperatio
             {rows.length === 0 && (
               <tr>
                 <td className={cn(cell, "py-3 text-center text-ink-3")} colSpan={13}>
-                  No rows on this sheet
+                  No processes on this job card
                 </td>
               </tr>
             )}
@@ -178,45 +177,22 @@ function Sheet({ jc, rows, title, footer }: { jc: JobCard; rows: JobCardOperatio
         </table>
         <table className="w-full border-collapse text-sm">
           <tbody>
-            {footer === "1" ? (
-              <>
-                <tr>
-                  <td className={cn(cell, "w-1/2")}>
-                    <span className="font-semibold">Machine Down Time:</span> {jc.machine_down_time}
-                  </td>
-                  <td className={cell}>
-                    <span className="font-semibold">Inspected By :</span> {jc.inspected_by}
-                  </td>
-                </tr>
-                <tr>
-                  <td className={cell}>
-                    <span className="font-semibold">Prepared by:</span> {jc.prepared_by}
-                  </td>
-                  <td className={cell}>
-                    <span className="font-semibold">Approved By :</span> {jc.approved_by}
-                  </td>
-                </tr>
-              </>
-            ) : (
-              <>
-                <tr>
-                  <td className={cn(cell, "w-1/2")}>
-                    <span className="font-semibold">Machine Down Time:</span> {jc.machine_down_time}
-                  </td>
-                  <td className={cell}>
-                    <span className="font-semibold">Inspected By :</span> {jc.inspected_by}
-                  </td>
-                </tr>
-                <tr>
-                  <td className={cell}>
-                    <span className="font-semibold">Prepared by:</span> {jc.prepared_by}
-                  </td>
-                  <td className={cell}>
-                    <span className="font-semibold">Approved By :</span> {jc.approved_by}
-                  </td>
-                </tr>
-              </>
-            )}
+            <tr>
+              <td className={cn(cell, "w-1/2")}>
+                <span className="font-semibold">Machine Down Time:</span> {jc.machine_down_time}
+              </td>
+              <td className={cell}>
+                <span className="font-semibold">Inspected By :</span> {jc.inspected_by}
+              </td>
+            </tr>
+            <tr>
+              <td className={cell}>
+                <span className="font-semibold">Prepared by:</span> {jc.prepared_by}
+              </td>
+              <td className={cell}>
+                <span className="font-semibold">Approved By :</span> {jc.approved_by}
+              </td>
+            </tr>
           </tbody>
         </table>
       </div>
@@ -224,19 +200,12 @@ function Sheet({ jc, rows, title, footer }: { jc: JobCard; rows: JobCardOperatio
   )
 }
 
+/** The whole VE/QA/04 job card as one sheet: header, all 28 processes, sign-off footer. */
 export function JobCardSheets({ jc }: { jc: JobCard }) {
-  const sheet1 = jc.operations.filter((o) => (o.sr_no ?? 0) <= 15)
-  const sheet2 = jc.operations.filter((o) => (o.sr_no ?? 0) > 15)
+  const rows = [...jc.operations].sort((a, b) => (a.sr_no ?? 0) - (b.sr_no ?? 0))
   return (
-    <div className="space-y-8">
-      <div className="space-y-2">
-        <h3 className="text-sm font-medium text-ink-3">Sheet 1 · Inprocess 1</h3>
-        <Sheet jc={jc} rows={sheet1} title="Inprocess 1" footer="1" />
-      </div>
-      <div className="space-y-2 print:break-before-page">
-        <h3 className="text-sm font-medium text-ink-3">Sheet 2 · Inprocess 2</h3>
-        <Sheet jc={jc} rows={sheet2} title="Inprocess 2" footer="2" />
-      </div>
+    <div className="space-y-3">
+      <Sheet jc={jc} rows={rows} />
       <p className="flex flex-wrap items-center gap-4 text-sm text-ink-3 print:hidden">
         <span className="inline-flex items-center gap-1.5">
           <Check className="h-3.5 w-3.5 text-success" /> done

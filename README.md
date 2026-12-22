@@ -136,7 +136,7 @@ a job card ("Fill job card"); moving jobs between stages stays with Production a
 4. **Quality check and dispatch.** When every process is done the part waits at QC; passing it records the sign-off
    (inspected by, approved by, down time) and dispatches it. The job card gets its start and completion dates.
 5. **Job cards.** *Job cards* lists purchase orders with their completion; open one to see its parts, open a part
-   to see its job card in the two-sheet VE/QA/04 layout, filled as far as production has got. *Sequence* changes the
+   to see its job card as one VE/QA/04 sheet with all 28 processes, filled as far as production has got. *Sequence* changes the
    route, *Edit* changes anything on the card.
 
 Each process belongs to a stage (Settings → Job card processes): 1 Cutting, 2 Machining (milling, lathe),

@@ -123,8 +123,6 @@ export function JobCardRouteDialog({
   }
 
   const busy = create.isPending || update.isPending
-  const sheet1 = rows.slice(0, 15)
-  const sheet2 = rows.slice(15)
   const route = order.map((k) => rows.find((r) => r.key === k)).filter(Boolean) as RouteRow[]
 
   const Cell = ({ r, sr }: { r: RouteRow; sr: number }) => {
@@ -194,19 +192,10 @@ export function JobCardRouteDialog({
                 </Button>
               )}
             </div>
-            <div className="grid gap-6 md:grid-cols-2">
-              <div className="space-y-1.5">
-                <h3 className="text-sm font-medium text-ink-3">Sheet 1 · Inprocess 1</h3>
-                {sheet1.map((r, i) => (
-                  <Cell key={r.key} r={r} sr={i + 1} />
-                ))}
-              </div>
-              <div className="space-y-1.5">
-                <h3 className="text-sm font-medium text-ink-3">Sheet 2 · Inprocess 2</h3>
-                {sheet2.map((r, i) => (
-                  <Cell key={r.key} r={r} sr={i + 16} />
-                ))}
-              </div>
+            <div className="grid gap-x-6 gap-y-1.5 md:grid-cols-2 md:grid-flow-col md:grid-rows-[repeat(14,auto)]">
+              {rows.map((r, i) => (
+                <Cell key={r.key} r={r} sr={i + 1} />
+              ))}
             </div>
           </div>
         )}

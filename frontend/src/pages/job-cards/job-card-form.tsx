@@ -407,13 +407,6 @@ function JobCardFormInner({ existing }: { existing?: JobCard }) {
                 {rows.map((r, i) => {
                   return (
                     <Fragment key={r.key}>
-                    {i === 15 && (
-                      <TableRow className="hover:bg-transparent">
-                        <TableCell colSpan={17} className="bg-paper-2 py-1.5 text-sm font-medium text-ink-3">
-                          Sheet 2 · Inprocess 2
-                        </TableCell>
-                      </TableRow>
-                    )}
                     <TableRow className={cn("hover:bg-transparent", !r.required && !r.done && "opacity-60 focus-within:opacity-100")}>
                       <TableCell className="tnum text-ink-3">{i + 1}</TableCell>
                       <TableCell>
