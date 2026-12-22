@@ -12,7 +12,7 @@ import { Empty, ErrorState, Facts, Nil, Page, PageHeader, Pill, ProgressBar, Sec
 import { useConfirm } from "@/components/confirm-dialog"
 import { useAuth } from "@/lib/auth"
 import { fmtDate, fmtDateTime, fmtNumber } from "@/lib/format"
-import { useDeleteJobCard, useJobCard, useJobCardDrawing } from "@/lib/queries"
+import { useDeleteJobCard, useJobCard, useJobCardDrawing, useJobCardProgress } from "@/lib/queries"
 import { cn } from "@/lib/utils"
 import { JobCardSheets } from "./job-card-sheet"
 import { jobCardTone } from "./job-cards-page"
@@ -54,6 +54,9 @@ export default function JobCardViewPage() {
   const confirm = useConfirm()
   const del = useDeleteJobCard()
   const { data: jc, isLoading, error, refetch } = useJobCard(id)
+  const progress = useJobCardProgress()
+  // the same people the API lets sign off the card
+  const canSignOff = can("jobcards.manage") || can("drawings.write") || can("tasks.inspect")
 
   if (isLoading)
     return (
@@ -190,7 +193,19 @@ export default function JobCardViewPage() {
           )
         }
       >
-        {jc.operations.length === 0 ? <Empty compact title="No rows on this card" /> : <JobCardSheets jc={jc} />}
+        {jc.operations.length === 0 ? <Empty compact title="No rows on this card" /> : <JobCardSheets
+            jc={jc}
+            onToggleSurface={
+              canSignOff && !progress.isPending
+                ? (t) => {
+                    const cur = new Set(jc.surface_treatments)
+                    if (cur.has(t)) cur.delete(t)
+                    else cur.add(t)
+                    progress.mutate({ id: jc.job_card_id, surface_treatments: [...cur] })
+                  }
+                : undefined
+            }
+          />}
         {jc.notes && <p className="rounded-lg bg-paper-2 px-4 py-3 text-base text-ink-2">{jc.notes}</p>}
       </Section>
 

@@ -69,7 +69,9 @@ function Header({ jc }: { jc: JobCard }) {
   )
 }
 
-function Row({ o, jc }: { o: JobCardOperation; jc: JobCard }) {
+type Toggle = ((treatment: string) => void) | undefined
+
+function Row({ o, jc, onToggle }: { o: JobCardOperation; jc: JobCard; onToggle: Toggle }) {
   const pending = o.required && !o.done
   if (isSurfaceRow(o)) {
     const chosen = new Set(jc.surface_treatments)
@@ -83,14 +85,31 @@ function Row({ o, jc }: { o: JobCardOperation; jc: JobCard }) {
         </td>
         <td className={cell} colSpan={10}>
           <span className="mr-3 font-semibold">Surface Treatment :</span>
-          {SURFACE_TREATMENTS.map((t) => (
-            <span key={t} className="mr-3 inline-flex items-center gap-1 whitespace-nowrap">
+          {SURFACE_TREATMENTS.map((t) => {
+            const box = (
               <span className={cn("inline-flex h-3.5 w-3.5 items-center justify-center border border-ink/60", chosen.has(t) && "bg-ink text-paper")}>
                 {chosen.has(t) && <Check className="h-3 w-3" />}
               </span>
-              {t}
-            </span>
-          ))}
+            )
+            return onToggle ? (
+              <button
+                key={t}
+                type="button"
+                role="checkbox"
+                aria-checked={chosen.has(t)}
+                onClick={() => onToggle(t)}
+                className="mr-3 inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-sm px-0.5 hover:bg-paper-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-signal print:pointer-events-none"
+              >
+                {box}
+                {t}
+              </button>
+            ) : (
+              <span key={t} className="mr-3 inline-flex items-center gap-1 whitespace-nowrap">
+                {box}
+                {t}
+              </span>
+            )
+          })}
           {jc.surface_treatment_other && <span className="whitespace-nowrap">Other: {jc.surface_treatment_other}</span>}
           {(o.operator_name || o.remarks) && <span className="ml-2 text-ink-3">({[o.operator_name, o.work_date && fmtDate(o.work_date), o.remarks].filter(Boolean).join(", ")})</span>}
         </td>
@@ -121,7 +140,7 @@ function Row({ o, jc }: { o: JobCardOperation; jc: JobCard }) {
   )
 }
 
-function Sheet({ jc, rows }: { jc: JobCard; rows: JobCardOperation[] }) {
+function Sheet({ jc, rows, onToggle }: { jc: JobCard; rows: JobCardOperation[]; onToggle: Toggle }) {
   return (
     <section className="job-card-sheet space-y-0 overflow-x-auto rounded-sm bg-paper text-ink" aria-label="Job card">
       <div className="min-w-[980px]">
@@ -164,7 +183,7 @@ function Sheet({ jc, rows }: { jc: JobCard; rows: JobCardOperation[] }) {
           </thead>
           <tbody>
             {rows.map((o) => (
-              <Row key={o.operation_id ?? o.sr_no} o={o} jc={jc} />
+              <Row key={o.operation_id ?? o.sr_no} o={o} jc={jc} onToggle={onToggle} />
             ))}
             {rows.length === 0 && (
               <tr>
@@ -201,11 +220,12 @@ function Sheet({ jc, rows }: { jc: JobCard; rows: JobCardOperation[] }) {
 }
 
 /** The whole VE/QA/04 job card as one sheet: header, all 28 processes, sign-off footer. */
-export function JobCardSheets({ jc }: { jc: JobCard }) {
+/** Pass onToggleSurface to let the user tick surface treatments right on the sheet. */
+export function JobCardSheets({ jc, onToggleSurface }: { jc: JobCard; onToggleSurface?: (treatment: string) => void }) {
   const rows = [...jc.operations].sort((a, b) => (a.sr_no ?? 0) - (b.sr_no ?? 0))
   return (
     <div className="space-y-3">
-      <Sheet jc={jc} rows={rows} />
+      <Sheet jc={jc} rows={rows} onToggle={onToggleSurface} />
       <p className="flex flex-wrap items-center gap-4 text-sm text-ink-3 print:hidden">
         <span className="inline-flex items-center gap-1.5">
           <Check className="h-3.5 w-3.5 text-success" /> done
